@@ -15,7 +15,9 @@ httpx==0.28.1
 redis==8.1.0
 apscheduler==3.11.3
 slowapi==0.1.10
-sentry-sdk[fastapi]==2.66.1
+# 3.x : l'extra [fastapi] n'existe plus, l'intégration est détectée seule.
+# Réglages de collecte : core/suivi_erreurs.py (les défauts de la v3 sont larges).
+sentry-sdk==3.1.0
 firebase-admin==7.8.0
 # signatures RS256/ES256 de PyJWT (Sign in with Apple).
 # 50.0.0 minimum : la 49 est touchée par PYSEC-2026-3552.

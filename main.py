@@ -16,10 +16,10 @@ from core.limitation import brancher_limitation
 from core.validation import gestionnaire_erreurs_validation
 
 # Suivi d'erreurs : à initialiser AVANT la création de l'app (sinon inactif).
+# Collecte réduite au strict nécessaire : cf. core/suivi_erreurs.py.
 if settings.SENTRY_DSN:
-    import sentry_sdk
-    sentry_sdk.init(dsn=settings.SENTRY_DSN, environment=settings.SENTRY_ENV,
-                    traces_sample_rate=0.1, send_default_pii=False)
+    from core.suivi_erreurs import initialiser_sentry
+    initialiser_sentry(settings.SENTRY_DSN, settings.SENTRY_ENV)
 from db.database import get_db
 from services import notification_service
 from services.cache import Cache
