@@ -1,21 +1,23 @@
-fastapi==0.139.1
-uvicorn==0.51.0
+fastapi==0.168.0
+uvicorn==0.56.0
 SQLAlchemy==2.0.51
 alembic==1.18.5
 psycopg2-binary==2.9.12
-pydantic==2.13.4
-pydantic-settings==2.14.2
+pydantic==2.14.4
+pydantic-settings==2.16.4
 email-validator==2.3.0
-bcrypt==5.0.0
-python-jose==3.5.0
-python-multipart==0.0.32
+bcrypt==5.1.0
+# JWT (jetons d'accès, Sign in with Apple). Remplace python-jose, peu maintenu,
+# qui tirait ecdsa (PYSEC-2026-1325, sans correctif amont).
+PyJWT==2.15.1
+python-multipart==0.0.34
 httpx==0.28.1
 redis==8.1.0
 apscheduler==3.11.3
 slowapi==0.1.10
 sentry-sdk[fastapi]==2.66.1
-firebase-admin==7.1.0
-# vérification des jetons Sign in with Apple (signatures RS256/ES256 via python-jose).
+firebase-admin==7.8.0
+# signatures RS256/ES256 de PyJWT (Sign in with Apple).
 # 50.0.0 minimum : la 49 est touchée par PYSEC-2026-3552.
-cryptography==50.0.1
+cryptography==51.0.1
 pytest==9.1.1

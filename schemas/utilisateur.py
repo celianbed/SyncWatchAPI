@@ -7,6 +7,11 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 # lettres (accents compris), chiffres, _ . - et espace : pas de < > " ' & (injection)
 MOTIF_PSEUDO = r"^[\w .\-]+$"
 
+# Seuls avatars admis : ceux que l'app propose (DiceBear, cf. util/avatars.dart).
+# Une URL libre laissait un utilisateur héberger son « avatar » chez lui et
+# relever l'IP et l'heure de chaque personne affichant son profil ou ses avis.
+PREFIXE_AVATAR = "https://api.dicebear.com/9.x/"
+
 
 class UtilisateurCreation(BaseModel):
     adresse_mail: EmailStr
@@ -56,8 +61,15 @@ class UtilisateurMaj(BaseModel):
 
     pseudo: str | None = Field(default=None, min_length=3, max_length=30,
                                pattern=MOTIF_PSEUDO)
-    # URL d'image ; null explicite = retirer l'avatar
+    # URL d'image DiceBear ; null explicite = retirer l'avatar
     avatar: str | None = Field(default=None, max_length=500)
+
+    @field_validator("avatar")
+    @classmethod
+    def verifier_avatar(cls, v: str | None) -> str | None:
+        if v is not None and not v.startswith(PREFIXE_AVATAR):
+            raise ValueError("avatar non autorisé : choisis-en un parmi ceux proposés")
+        return v
 
 
 class UtilisateurPublic(BaseModel):

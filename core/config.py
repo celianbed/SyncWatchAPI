@@ -55,6 +55,10 @@ class Settings(BaseSettings):
 
     # Limitation de débit (anti brute-force / email bombing) — False dans les tests
     RATE_LIMIT_ACTIF: bool = True
+    # Nombre de proxys de confiance devant l'app, qui ajoutent chacun une entrée à
+    # X-Forwarded-For (cf. core/limitation.ip_client). 0 = accès direct (local).
+    # Render : 2 (Cloudflare puis le proxy Render).
+    NB_PROXIES_DE_CONFIANCE: int = 0
 
     # Notifications — scan quotidien des diffusions
     NOTIFICATIONS_PLANIFIEES: bool = True  # False dans les tests

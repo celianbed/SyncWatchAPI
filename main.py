@@ -68,7 +68,9 @@ app = FastAPI(
     openapi_url="/openapi.json" if settings.DOCS_ACTIVES else None,
 )
 
-# En dev : tout autoriser. À restreindre aux domaines du front en production.
+# Origines ouvertes : acceptable car l'API n'a pas de front web et n'utilise ni
+# cookie ni session navigateur (jeton Bearer). Ne JAMAIS ajouter
+# allow_credentials=True sans restreindre allow_origins à une liste explicite.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],

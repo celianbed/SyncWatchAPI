@@ -7,8 +7,7 @@ import threading
 import time
 
 import httpx
-from jose import jwt
-from jose.exceptions import JWTError
+import jwt
 
 from core.config import settings
 
@@ -23,6 +22,11 @@ journal = logging.getLogger(__name__)
 # rafraîchit que si le "kid" du jeton reçu est inconnu (rotation de clé).
 _cles: list[dict] = []
 _verrou = threading.Lock()
+# Le "kid" vient du jeton, donc de l'appelant : sans délai minimal, chaque jeton
+# au kid inventé déclenchait un appel à Apple, verrou tenu — de quoi bloquer
+# toutes les connexions Apple. Une vraie rotation attend au pire une minute.
+DELAI_MIN_RECHARGEMENT_S = 60
+_dernier_chargement = float("-inf")
 
 
 def _recuperer_cles() -> list[dict]:
@@ -33,12 +37,15 @@ def _recuperer_cles() -> list[dict]:
 
 def _cle_pour(kid: str) -> dict:
     """Clé publique Apple d'identifiant `kid`, en rechargeant le jeu si besoin."""
-    global _cles
+    global _cles, _dernier_chargement
     with _verrou:
-        cle = next((c for c in _cles if c["kid"] == kid), None)
-        if cle is None:  # jeu vide au démarrage, ou clé tournée par Apple
+        cle = next((c for c in _cles if c.get("kid") == kid), None)
+        recent = time.monotonic() - _dernier_chargement < DELAI_MIN_RECHARGEMENT_S
+        if cle is None and (not _cles or not recent):
+            # jeu vide au démarrage, ou clé tournée par Apple
+            _dernier_chargement = time.monotonic()
             _cles = _recuperer_cles()
-            cle = next((c for c in _cles if c["kid"] == kid), None)
+            cle = next((c for c in _cles if c.get("kid") == kid), None)
     if cle is None:
         raise ValueError(f"clé Apple inconnue ({kid})")
     return cle
@@ -51,13 +58,15 @@ def verifier_token_apple(identity_token: str, audience: str) -> dict:
     """
     try:
         kid = jwt.get_unverified_header(identity_token)["kid"]
-    except (JWTError, KeyError) as e:
+    except (jwt.PyJWTError, KeyError) as e:
         raise ValueError(f"en-tête de jeton Apple illisible : {e}") from e
 
     try:
-        return jwt.decode(identity_token, _cle_pour(kid), algorithms=["RS256"],
-                          audience=audience, issuer=EMETTEUR)
-    except JWTError as e:
+        cle = jwt.PyJWK(_cle_pour(kid), algorithm="RS256")
+        return jwt.decode(identity_token, cle.key, algorithms=["RS256"],
+                          audience=audience, issuer=EMETTEUR,
+                          options={"require": ["exp", "iss", "aud", "sub"]})
+    except jwt.PyJWTError as e:
         raise ValueError(f"jeton Apple invalide : {e}") from e
     except httpx.HTTPError as e:  # Apple injoignable : ne pas laisser fuiter en 500
         raise ValueError(f"clés Apple indisponibles : {e}") from e
@@ -99,7 +108,7 @@ def echanger_code(code: str) -> str | None:
             "grant_type": "authorization_code"})
         reponse.raise_for_status()
         return reponse.json().get("refresh_token")
-    except (httpx.HTTPError, JWTError, ValueError) as e:
+    except (httpx.HTTPError, jwt.PyJWTError, ValueError) as e:
         journal.warning("Apple : échange du code impossible (%s)", e)
         return None
 
@@ -117,6 +126,6 @@ def revoquer(jeton_rafraichissement: str) -> bool:
             "token_type_hint": "refresh_token"})
         reponse.raise_for_status()
         return True
-    except (httpx.HTTPError, JWTError) as e:
+    except (httpx.HTTPError, jwt.PyJWTError, ValueError) as e:
         journal.warning("Apple : révocation impossible (%s)", e)
         return False

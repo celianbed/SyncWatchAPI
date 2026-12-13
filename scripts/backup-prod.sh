@@ -10,7 +10,11 @@ cd "$(dirname "$0")/.."
 [ -f .env.prod ] || { echo "Erreur : .env.prod introuvable." >&2; exit 1; }
 URL_PROD="$(grep -m1 '^DATABASE_URL=' .env.prod | cut -d= -f2-)"
 
+# Le dump contient les données personnelles de tous les utilisateurs (emails,
+# hashs de mots de passe) : lisible par le seul propriétaire, dossier compris.
+umask 077
 mkdir -p backups
+chmod 700 backups
 HORODATAGE="$(date +%Y%m%d-%H%M%S)"
 FICHIER="backups/syncwatch-prod-$HORODATAGE.sql"
 

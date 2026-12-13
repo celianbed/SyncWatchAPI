@@ -97,24 +97,32 @@ def _entete(jeton):
 
 def test_modifier_profil(client, jeton):
     reponse = client.patch("/utilisateurs/moi", headers=_entete(jeton),
-                           json={"pseudo": "nouveau", "avatar": "https://exemple.fr/a.png"})
+                           json={"pseudo": "nouveau", "avatar": "https://api.dicebear.com/9.x/thumbs/png?seed=Coco&size=256"})
     assert reponse.status_code == 200
     corps = reponse.json()
     assert corps["pseudo"] == "nouveau"
-    assert corps["avatar"] == "https://exemple.fr/a.png"
+    assert corps["avatar"] == "https://api.dicebear.com/9.x/thumbs/png?seed=Coco&size=256"
 
 
 def test_modifier_profil_partiel(client, jeton):
     # seul l'avatar change : le pseudo reste celui de l'inscription
     reponse = client.patch("/utilisateurs/moi", headers=_entete(jeton),
-                           json={"avatar": "https://exemple.fr/a.png"})
+                           json={"avatar": "https://api.dicebear.com/9.x/thumbs/png?seed=Coco&size=256"})
     assert reponse.status_code == 200
     assert reponse.json()["pseudo"] == "celian"
 
 
+def test_avatar_hors_dicebear_refuse(client, jeton):
+    # une image hébergée par un tiers relèverait l'IP de chaque visiteur du profil
+    reponse = client.patch("/utilisateurs/moi", headers=_entete(jeton),
+                           json={"avatar": "https://pisteur.example/pixel.png"})
+    assert reponse.status_code == 422
+    assert "avatar" in reponse.json()["detail"].lower()
+
+
 def test_retirer_avatar(client, jeton):
     client.patch("/utilisateurs/moi", headers=_entete(jeton),
-                 json={"avatar": "https://exemple.fr/a.png"})
+                 json={"avatar": "https://api.dicebear.com/9.x/thumbs/png?seed=Coco&size=256"})
     reponse = client.patch("/utilisateurs/moi", headers=_entete(jeton),
                            json={"avatar": None})
     assert reponse.status_code == 200

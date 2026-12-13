@@ -5,7 +5,8 @@ import time
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
-from jose import jwk, jwt
+import jwt
+from jwt.algorithms import RSAAlgorithm
 
 from services import apple_auth
 
@@ -25,10 +26,10 @@ def _paire_rsa():
 
 
 def _jwk(pem_public, kid):
-    cle = jwk.construct(pem_public, algorithm="RS256").to_dict()
-    # jose renvoie n/e en bytes : le jeu de clés d'Apple, lui, est du JSON
-    cle = {c: (v.decode() if isinstance(v, bytes) else v) for c, v in cle.items()}
-    return {**cle, "kid": kid}
+    # même forme que le jeu de clés publié par Apple (JSON)
+    cle = RSAAlgorithm.to_jwk(
+        serialization.load_pem_public_key(pem_public.encode()), as_dict=True)
+    return {**cle, "kid": kid, "alg": "RS256", "use": "sig"}
 
 
 @pytest.fixture()
@@ -90,3 +91,16 @@ def test_revocation_sautee_sans_cle(monkeypatch):
     monkeypatch.setattr(apple_auth.settings, "APPLE_TEAM_ID", "")
     assert apple_auth.revocation_configuree() is False
     assert apple_auth.revoquer("un-jeton") is False
+
+
+def test_kid_inconnu_ne_harcele_pas_apple(cle_apple, monkeypatch):
+    # le "kid" vient de l'appelant : deux jetons au kid inventé ne doivent
+    # provoquer qu'un seul rechargement des clés, pas un par requête
+    appels = []
+    monkeypatch.setattr(apple_auth, "_recuperer_cles",
+                        lambda: appels.append(1) or list(apple_auth._cles))
+    monkeypatch.setattr(apple_auth, "_dernier_chargement", float("-inf"))
+    for _ in range(2):
+        with pytest.raises(ValueError):
+            apple_auth.verifier_token_apple(_jeton(cle_apple, kid="invente"), BUNDLE)
+    assert len(appels) == 1

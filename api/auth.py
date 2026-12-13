@@ -14,7 +14,9 @@ from sqlalchemy.orm import Session
 from api.dependances import envoyeur_mail
 from core.config import settings
 from core.gabarits import rendre
-from core.limitation import (LIMITE_CONNEXION, LIMITE_ENVOI_MAIL, limiteur)
+from core.limitation import (LIMITE_CONNEXION, LIMITE_ECHECS_CONNEXION,
+                             LIMITE_ENVOI_MAIL, consommer_quota_cible,
+                             exiger_quota_mail, limiteur, quota_cible_atteint)
 from core.securite import (creer_jeton_acces, creer_jeton_reset,
                            creer_jeton_verification, decoder_jeton_reset,
                            decoder_jeton_verification, empreinte_mot_de_passe,
@@ -62,9 +64,26 @@ def _utilisateur_pour_reset(jeton: str, db: Session) -> Utilisateur | None:
         return None
     id_utilisateur, empreinte = decode
     utilisateur = db.get(Utilisateur, id_utilisateur)
-    if utilisateur is None or empreinte_mot_de_passe(utilisateur.mot_de_passe) != empreinte:
+    if (utilisateur is None or utilisateur.mot_de_passe is None
+            or empreinte_mot_de_passe(utilisateur.mot_de_passe) != empreinte):
         return None
     return utilisateur
+
+
+def _lier_fournisseur(utilisateur: Utilisateur) -> None:
+    """Rattache un compte existant à Google/Apple, qui garantissent l'adresse.
+
+    Si le compte n'était pas vérifié, rien ne prouve que son mot de passe
+    vienne du propriétaire de l'adresse : n'importe qui peut s'inscrire avec
+    l'adresse d'autrui et attendre. Sans cet effacement, le jour où la victime
+    se connecte avec Google, le compte devient vérifié… et le mot de passe de
+    l'attaquant lui ouvre la porte. Le vrai propriétaire peut en redéfinir un
+    par « mot de passe oublié ».
+    """
+    if not utilisateur.est_verifie and utilisateur.mot_de_passe is not None:
+        utilisateur.mot_de_passe = None
+        utilisateur.version_jeton += 1
+    utilisateur.est_verifie = True
 
 
 @router.post("/connexion", response_model=Jeton)
@@ -74,11 +93,18 @@ def connexion(
     identifiants: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)
 ):
     """Connexion par adresse mail ou pseudo (champ `username` de la spec OAuth2)."""
+    # brute-force distribué : au-delà de N échecs sur un même identifiant, on
+    # refuse quelle que soit l'IP (la limite par IP seule ne protège pas le compte)
+    if quota_cible_atteint(LIMITE_ECHECS_CONNEXION, "echec-connexion", identifiants.username):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
+                            "Trop de tentatives sur ce compte. Réessaie dans 15 minutes.")
     utilisateur = db.scalar(select(Utilisateur).where(
         (Utilisateur.adresse_mail == identifiants.username)
         | (Utilisateur.pseudo == identifiants.username)))
-    if utilisateur is None or not verifier_mot_de_passe(
-            identifiants.password, utilisateur.mot_de_passe):
+    # bcrypt systématique, même sans compte : la durée de réponse ne trahit rien
+    hash_stocke = utilisateur.mot_de_passe if utilisateur is not None else None
+    if not verifier_mot_de_passe(identifiants.password, hash_stocke) or utilisateur is None:
+        consommer_quota_cible(LIMITE_ECHECS_CONNEXION, "echec-connexion", identifiants.username)
         # message unique : ne pas révéler si le compte existe
         raise HTTPException(
             status.HTTP_401_UNAUTHORIZED, "Identifiants incorrects",
@@ -90,7 +116,8 @@ def connexion(
 
     utilisateur.date_derniere_connexion = func.now()
     db.commit()
-    return Jeton(access_token=creer_jeton_acces(utilisateur.id_utilisateur))
+    return Jeton(access_token=creer_jeton_acces(
+        utilisateur.id_utilisateur, utilisateur.version_jeton))
 
 
 def _verifier_token_google(id_token_str: str) -> dict:
@@ -147,10 +174,11 @@ def connexion_google(request: Request, donnees: ConnexionGoogle,
     if utilisateur.statut_compte != "actif":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Compte suspendu ou supprimé")
 
-    utilisateur.est_verifie = True  # Google a validé l'email → compte marqué vérifié
+    _lier_fournisseur(utilisateur)  # Google a validé l'email → compte marqué vérifié
     utilisateur.date_derniere_connexion = func.now()
     db.commit()
-    return Jeton(access_token=creer_jeton_acces(utilisateur.id_utilisateur))
+    return Jeton(access_token=creer_jeton_acces(
+        utilisateur.id_utilisateur, utilisateur.version_jeton))
 
 
 def _verifier_token_apple(identity_token: str) -> dict:
@@ -212,13 +240,14 @@ def connexion_apple(request: Request, donnees: ConnexionApple,
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Compte suspendu ou supprimé")
 
     utilisateur.sub_apple = sub          # lie le compte Apple aux connexions suivantes
-    utilisateur.est_verifie = True       # Apple a validé l'adresse
+    _lier_fournisseur(utilisateur)       # Apple a validé l'adresse
     utilisateur.date_derniere_connexion = func.now()
     if donnees.code:  # sert à révoquer l'accès si le compte est supprimé un jour
         utilisateur.jeton_revocation_apple = (
             echanger_code(donnees.code) or utilisateur.jeton_revocation_apple)
     db.commit()
-    return Jeton(access_token=creer_jeton_acces(utilisateur.id_utilisateur))
+    return Jeton(access_token=creer_jeton_acces(
+        utilisateur.id_utilisateur, utilisateur.version_jeton))
 
 
 @router.get("/verifier-email", response_class=HTMLResponse)
@@ -252,6 +281,7 @@ def renvoyer_verification(
 ):
     """Renvoie le mail de confirmation. Réponse générique : ne révèle pas si le
     compte existe ni s'il est déjà vérifié (anti-énumération)."""
+    exiger_quota_mail(demande.adresse_mail)  # par adresse : protège la boîte visée
     utilisateur = db.scalar(select(Utilisateur).where(
         Utilisateur.adresse_mail == demande.adresse_mail))
     if utilisateur is not None and not utilisateur.est_verifie:
@@ -272,6 +302,7 @@ def mot_de_passe_oublie(
     envoyeur: Envoyeur = Depends(envoyeur_mail),
 ):
     """Envoie un lien de réinitialisation. Réponse générique (anti-énumération)."""
+    exiger_quota_mail(demande.adresse_mail)  # par adresse : protège la boîte visée
     utilisateur = db.scalar(select(Utilisateur).where(
         Utilisateur.adresse_mail == demande.adresse_mail))
     # pas de reset pour un compte Google (sans mot de passe) : rien à réinitialiser
@@ -316,6 +347,9 @@ def reinitialiser_mot_de_passe(
                             status_code=status.HTTP_400_BAD_REQUEST)
 
     utilisateur.mot_de_passe = hacher_mot_de_passe(mot_de_passe)
+    # déconnecte toutes les sessions ouvertes : si le reset fait suite à un vol
+    # de compte, le jeton de l'intrus ne doit pas survivre (il valait 7 jours)
+    utilisateur.version_jeton += 1
     db.commit()
     return HTMLResponse(_page_resultat(
         "✅", "Mot de passe modifié",

@@ -1,5 +1,5 @@
 # api/avis.py
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -59,13 +59,24 @@ def lister_avis(
     id_serie: int | None = None,
     id_film: int | None = None,
     id_episode: int | None = None,
+    limite: int = Query(50, ge=1, le=200),
     utilisateur: Utilisateur = Depends(utilisateur_courant),
     db: Session = Depends(get_db),
 ):
-    """Les avis d'une cible — exactement un filtre parmi les trois."""
+    """Les avis d'une cible — exactement un filtre parmi les trois.
+
+    Le blocage vaut ici comme partout : sans ce filtre, la personne bloquée
+    n'avait qu'à appeler cette route pour continuer de lire qui l'a bloquée.
+    """
     nom, valeur = _cible_unique(id_serie, id_film, id_episode)
-    return db.scalars(select(Avis).where(getattr(Avis, nom) == valeur)
-                      .order_by(Avis.date_creation.desc())).all()
+    return db.scalars(
+        select(Avis).where(
+            getattr(Avis, nom) == valeur,
+            Avis.id_utilisateur.not_in(
+                moderation_service.ids_masques(db, utilisateur.id_utilisateur)),
+            Avis.id_avis.not_in(
+                moderation_service.avis_signales_par(db, utilisateur.id_utilisateur)))
+        .order_by(Avis.date_creation.desc()).limit(limite)).all()
 
 
 def _cible_unique(id_serie, id_film, id_episode) -> tuple[str, int]:
@@ -157,8 +168,12 @@ def lire_avis(
     db: Session = Depends(get_db),
 ):
     """Lecture réservée aux comptes connectés : sans jeton, les identifiants étant
-    séquentiels, on pourrait aspirer tous les avis et les pseudos de leurs auteurs."""
-    return get_ou_404(db, Avis, id_avis, "Avis introuvable.")
+    séquentiels, on pourrait aspirer tous les avis et les pseudos de leurs auteurs.
+    Un blocage, dans un sens ou dans l'autre, rend l'avis introuvable (même 404)."""
+    avis = get_ou_404(db, Avis, id_avis, "Avis introuvable.")
+    if moderation_service.bloque(db, utilisateur.id_utilisateur, avis.id_utilisateur):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Avis introuvable.")
+    return avis
 
 
 @router.patch("/{id_avis}", response_model=AvisPublic)

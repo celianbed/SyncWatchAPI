@@ -91,9 +91,13 @@ def rechercher_utilisateurs(
     Volontairement non mise en cache : le résultat dépend de l'appelant
     (exclusion de soi, état des abonnements) et porte des données de comptes.
     """
+    # % et _ sont des jokers LIKE : échappés, « _ » cherche un tiret bas et
+    # « % » ne liste plus tout le monde
+    motif = (q.strip().replace("\\", "\\\\")
+             .replace("%", "\\%").replace("_", "\\_"))
     users = db.scalars(
         select(Utilisateur).where(
-            Utilisateur.pseudo.ilike(f"%{q.strip()}%"),
+            Utilisateur.pseudo.ilike(f"%{motif}%", escape="\\"),
             Utilisateur.id_utilisateur != utilisateur.id_utilisateur,
             # un blocage vaut dans les deux sens : ni l'un ni l'autre ne se trouve
             Utilisateur.id_utilisateur.not_in(

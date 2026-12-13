@@ -5,7 +5,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from api.dependances import client_tmdb, envoyeur_mail, utilisateur_courant
-from core.limitation import LIMITE_INSCRIPTION, limiteur
+from core.limitation import LIMITE_INSCRIPTION, exiger_quota_mail, limiteur
 from core.securite import (creer_jeton_reset, creer_jeton_verification,
                            hacher_mot_de_passe)
 from db.database import get_db
@@ -49,6 +49,10 @@ def inscrire(
     sensible et imposé à l'utilisateur, peut renvoyer un conflit explicite."""
     if db.scalar(select(Utilisateur).where(Utilisateur.pseudo == donnees.pseudo)):
         raise HTTPException(status.HTTP_409_CONFLICT, "Ce pseudo est déjà pris.")
+
+    # chaque inscription envoie un mail (confirmation, ou « compte existant » au
+    # propriétaire) : sans quota par adresse, on inonderait la boîte d'autrui
+    exiger_quota_mail(donnees.adresse_mail)
 
     existant = db.scalar(select(Utilisateur).where(
         Utilisateur.adresse_mail == donnees.adresse_mail))

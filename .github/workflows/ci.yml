@@ -27,7 +27,8 @@ jobs:
 
     env:
       DATABASE_URL: postgresql+psycopg2://postgres:postgres@localhost:5432/sync_watch
-      SECRET_KEY: cle-de-test-ci-non-secrete
+      # ≥ 32 octets : en dessous, PyJWT signale une clé HS256 trop courte
+      SECRET_KEY: cle-de-test-ci-non-secrete-assez-longue-pour-hs256
       # Jeton factice : les tests TMDB passent par un transport simulé (aucun appel
       # réseau) mais vérifient la présence de l'en-tête Authorization: Bearer.
       TMDB_API_TOKEN: jeton-tmdb-de-test-ci
@@ -66,13 +67,10 @@ jobs:
       - name: Installer les dépendances
         run: pip install -r requirements.txt pip-audit
 
-      # PYSEC-2026-1325 (ecdsa) est écartée sciemment : le paquet est tiré par
-      # python-jose mais son code n'est jamais exécuté ici — jose choisit le
-      # backend « cryptography » dès qu'il est installé, ce qui est notre cas.
-      # Aucun correctif amont n'existe ; sans cette exception le job resterait
-      # rouge en permanence et plus personne ne le lirait.
+      # Aucune exception : python-jose (et ecdsa, PYSEC-2026-1325) ont été
+      # remplacés par PyJWT. Toute alerte ici est donc à traiter.
       - name: Vulnérabilités connues
-        run: pip-audit --ignore-vuln PYSEC-2026-1325
+        run: pip-audit
 
   # Déploiement Render — ne part QUE si les tests ci-dessus passent, et
   # uniquement sur un push vers main (jamais sur une Pull Request).

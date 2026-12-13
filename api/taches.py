@@ -21,7 +21,10 @@ def verifier_secret(x_cron_secret: str = Header(default="")) -> None:
     if not settings.CRON_SECRET:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE,
                             "CRON_SECRET non configuré.")
-    if not hmac.compare_digest(x_cron_secret, settings.CRON_SECRET):
+    # en octets : sur des str, compare_digest lève TypeError dès qu'un caractère
+    # non ASCII se glisse dans l'en-tête — une 500 au lieu d'un 403
+    if not hmac.compare_digest(x_cron_secret.encode("utf-8"),
+                               settings.CRON_SECRET.encode("utf-8")):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Secret invalide.")
 
 

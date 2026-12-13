@@ -32,12 +32,18 @@ def utilisateur_courant(
     jeton: str = Depends(schema_oauth2), db: Session = Depends(get_db)
 ) -> Utilisateur:
     """Résout le jeton Bearer en utilisateur ; 401 sinon."""
-    id_utilisateur = decoder_jeton_acces(jeton)
-    if id_utilisateur is None:
+    decode = decoder_jeton_acces(jeton)
+    if decode is None:
         raise HTTPException(
             status.HTTP_401_UNAUTHORIZED, "Jeton invalide ou expiré",
             headers={"WWW-Authenticate": "Bearer"})
+    id_utilisateur, version = decode
     utilisateur = db.get(Utilisateur, id_utilisateur)
+    if utilisateur is not None and version != utilisateur.version_jeton:
+        # jeton émis avant un changement de mot de passe : session révoquée
+        raise HTTPException(
+            status.HTTP_401_UNAUTHORIZED, "Session expirée, reconnecte-toi.",
+            headers={"WWW-Authenticate": "Bearer"})
     if utilisateur is None or utilisateur.statut_compte != "actif":
         raise HTTPException(
             status.HTTP_401_UNAUTHORIZED, "Compte introuvable ou inactif",

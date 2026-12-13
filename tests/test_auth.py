@@ -2,7 +2,7 @@
 import re
 from datetime import datetime, timedelta, timezone
 
-from jose import jwt
+import jwt
 from sqlalchemy import func, select
 
 from core.config import settings
@@ -307,6 +307,10 @@ def test_google_lie_le_compte_existant(client, inscrire, db, monkeypatch):
     assert len(comptes) == 1                       # pas de doublon
     assert comptes[0].id_utilisateur == id_avant   # même compte
     assert comptes[0].est_verifie is True          # vérifié par Google
+    # le mot de passe d'un compte NON vérifié n'est pas prouvé : effacé à la
+    # liaison, sinon qui a pré-inscrit l'adresse d'autrui entrerait avec
+    assert comptes[0].mot_de_passe is None
+    assert se_connecter(client, DONNEES_INSCRIPTION["adresse_mail"]).status_code == 401
 
 
 def test_google_token_invalide(client, monkeypatch):
@@ -381,6 +385,7 @@ def test_apple_lie_le_compte_existant(client, inscrire, db, monkeypatch):
     assert comptes[0].id_utilisateur == id_avant
     assert comptes[0].sub_apple == "001.xyz"   # le compte Apple y est rattaché
     assert comptes[0].est_verifie is True      # Apple a validé l'adresse
+    assert comptes[0].mot_de_passe is None     # mot de passe non prouvé : effacé
 
 
 def test_apple_compte_inconnu_sans_email_refuse(client, monkeypatch):

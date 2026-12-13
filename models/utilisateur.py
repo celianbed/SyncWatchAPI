@@ -2,7 +2,7 @@
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, String, func
+from sqlalchemy import Boolean, CheckConstraint, DateTime, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from db.database import Base
@@ -34,6 +34,9 @@ class Utilisateur(Base):
     # Jeton de rafraîchissement Apple, seulement gardé pour pouvoir révoquer l'accès
     # à la suppression du compte — Apple l'exige (App Store 5.1.1(v)).
     jeton_revocation_apple: Mapped[str | None] = mapped_column(String(500))
+    # Portée par chaque jeton d'accès (claim "ver") : l'incrémenter révoque d'un
+    # coup toutes les sessions ouvertes — à chaque changement de mot de passe.
+    version_jeton: Mapped[int] = mapped_column(Integer, server_default="0", default=0)
 
     __table_args__ = (
         CheckConstraint("statut_compte IN ('actif','suspendu','supprime')", name="chk_statut_compte"),
