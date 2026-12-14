@@ -64,3 +64,19 @@ def test_pipeline_complet(client, jeton, db, secret_configure, monkeypatch, aujo
 def test_sans_serie_suivie(client, secret_configure):
     corps = client.post("/taches/scan-diffusions", headers=secret_configure).json()
     assert corps == {"series_resynchronisees": 0, "notifications_creees": 0}
+
+
+def test_une_serie_en_echec_ne_bloque_pas_le_scan(client, jeton, secret_configure,
+                                                   monkeypatch):
+    """Une erreur pendant la resynchronisation d'une série est journalisée,
+    et le scan des diffusions a quand même lieu."""
+    from services import catalogue_service
+    client.post(f"/series/{REF_SERIE}/suivre", headers=_entete(jeton))
+
+    async def en_panne(*args, **kwargs):
+        raise RuntimeError("TMDB a renuméroté")
+    monkeypatch.setattr(catalogue_service, "synchroniser_episodes", en_panne)
+
+    reponse = client.post("/taches/scan-diffusions", headers=secret_configure)
+    assert reponse.status_code == 200
+    assert reponse.json()["series_resynchronisees"] == 1

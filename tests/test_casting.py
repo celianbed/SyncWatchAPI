@@ -4,7 +4,7 @@
 # l'a ; « vous l'avez déjà vue ailleurs », nous seuls pouvons le dire.
 from sqlalchemy import select
 
-from models import Film, Serie
+from models import Serie
 from tests.faux_tmdb import REF_FILM, REF_SERIE
 
 

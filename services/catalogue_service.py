@@ -161,6 +161,62 @@ async def obtenir_serie(db: Session, tmdb: ClientTMDB, reference_tmdb: int) -> S
     return upsert_serie(db, donnees)
 
 
+def _reprendre_saison_recreee(db: Session, id_serie: int, num_saison: int,
+                             reference_tmdb: int) -> None:
+    """Même garde que _liberer_numeros, pour les saisons : si TMDB a recréé une
+    saison sous un nouvel id, la ligne existante prend ce nouvel id (et garde
+    ses épisodes) au lieu de heurter uq_saison_numero."""
+    if db.scalar(select(Saison.id_saison).where(Saison.reference_tmdb == reference_tmdb)):
+        return
+    occupante = db.scalar(select(Saison).where(
+        Saison.id_serie == id_serie, Saison.num_saison == num_saison)
+        .execution_options(populate_existing=True))
+    if occupante is not None:
+        occupante.reference_tmdb = reference_tmdb
+        db.flush()
+
+
+def _liberer_numeros(db: Session, id_saison: int, lignes: list[dict]) -> None:
+    """Prépare l'upsert des épisodes d'une saison quand TMDB les a renumérotés.
+
+    L'upsert se fait sur reference_tmdb, mais (id_saison, num_episode) est
+    unique aussi, et Postgres vérifie cette contrainte ligne par ligne : si
+    TMDB échange les numéros de deux épisodes (vu en prod sur Chicago Med S12,
+    épisodes 5 et 6), la première ligne réécrite heurte la seconde et toute
+    la synchronisation échoue.
+    """
+    ref_par_numero = {ligne["num_episode"]: ligne["reference_tmdb"] for ligne in lignes}
+    numero_par_ref = {ref: num for num, ref in ref_par_numero.items()}
+    refs = set(numero_par_ref)
+    connues = set(db.scalars(select(Episode.reference_tmdb)
+                             .where(Episode.reference_tmdb.in_(refs))))
+
+    # Un épisode que TMDB ne liste plus, à un numéro repris par un id inconnu :
+    # c'est le même épisode recréé sous un autre id. Il prend le nouvel id,
+    # ce qui garde les visionnages, avis et notifications qui s'y rattachent.
+    # populate_existing : l'upsert des saisons précédentes passe par du SQL
+    # direct, que les objets déjà chargés dans la session ignorent.
+    for episode in db.scalars(select(Episode).where(
+            Episode.id_saison == id_saison, Episode.reference_tmdb.not_in(refs))
+            .execution_options(populate_existing=True)):
+        ref = ref_par_numero.get(episode.num_episode)
+        if ref is not None and ref not in connues:
+            episode.reference_tmdb = ref
+            connues.add(ref)
+    db.flush()
+
+    # Les épisodes qui changent de place sont garés sur des numéros négatifs,
+    # que TMDB n'emploie jamais ; l'upsert qui suit leur rend le bon numéro.
+    deplaces = [episode for episode in db.scalars(
+                    select(Episode).where(Episode.reference_tmdb.in_(refs))
+                    .execution_options(populate_existing=True))
+                if (episode.id_saison, episode.num_episode)
+                != (id_saison, numero_par_ref[episode.reference_tmdb])]
+    for rang, episode in enumerate(deplaces, start=1):
+        episode.num_episode = -rang
+    db.flush()
+
+
 async def synchroniser_episodes(db: Session, tmdb: ClientTMDB, serie: Serie) -> None:
     """Upserte toutes les saisons et tous les épisodes d'une série.
 
@@ -176,6 +232,7 @@ async def synchroniser_episodes(db: Session, tmdb: ClientTMDB, serie: Serie) -> 
         if donnees_saison is None:
             continue
 
+        _reprendre_saison_recreee(db, serie.id_serie, resume["season_number"], resume["id"])
         valeurs_saison = {
             "id_serie": serie.id_serie,
             "reference_tmdb": resume["id"],
@@ -199,6 +256,7 @@ async def synchroniser_episodes(db: Session, tmdb: ClientTMDB, serie: Serie) -> 
             "vignette": ep.get("still_path"),
         } for ep in donnees_saison.get("episodes", [])]
         if lignes:
+            _liberer_numeros(db, id_saison, lignes)
             requete = insert(Episode).values(lignes)
             db.execute(requete.on_conflict_do_update(
                 index_elements=["reference_tmdb"],

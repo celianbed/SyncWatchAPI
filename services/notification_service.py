@@ -208,12 +208,19 @@ async def resynchroniser_series_suivies(db: Session, tmdb: ClientTMDB) -> int:
                                 SuivreSerie.statut_suivi.in_(STATUTS_A_RESYNCHRONISER)))
         .distinct()).all()
 
-    for serie in series:
-        donnees = await tmdb.get_serie(serie.reference_tmdb)
-        if donnees is None:
-            continue
-        serie = catalogue_service.upsert_serie(db, donnees)
-        await catalogue_service.synchroniser_episodes(db, tmdb, serie)
+    for reference_tmdb in [serie.reference_tmdb for serie in series]:
+        # Une série en échec ne doit pas priver tous les autres abonnés de
+        # leurs notifications : on l'annule, on la signale, on continue.
+        try:
+            donnees = await tmdb.get_serie(reference_tmdb)
+            if donnees is None:
+                continue
+            serie = catalogue_service.upsert_serie(db, donnees)
+            await catalogue_service.synchroniser_episodes(db, tmdb, serie)
+        except Exception:
+            db.rollback()
+            journal.exception("Resynchronisation impossible pour la série TMDB %s",
+                              reference_tmdb)
 
     return len(series)
 
