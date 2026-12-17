@@ -99,6 +99,10 @@ pas TMDB.
   **échoue sur l'ancien code** avant de conclure.
 - Sécurité : utiliser la skill `audit-secu`. Constater d'abord, puis ne
   modifier le code qu'après validation de l'utilisateur.
+- Logique et architecture : utiliser la skill `audit-archi` (après un
+  incident, avant une fonctionnalité ou une mise en prod). Après la correction
+  d'un bug, chercher les problèmes du même genre ailleurs, pas seulement le cas
+  signalé.
 
 ## Agents du projet (`.claude/agents/`)
 
