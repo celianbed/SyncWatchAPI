@@ -82,3 +82,30 @@ def test_le_filtrage_ne_vide_pas_le_cache_partage(client, jeton, inscrire, db):
             for e in client.get("/decouverte/extraits",
                                 headers=_entete(jeton_bob)).json()}
     assert ("serie", REF_SERIE) in refs
+
+
+def test_le_feed_ne_fait_pas_de_sql_sur_la_boucle(client, jeton):
+    """Route async + session synchrone : une requête SQL lancée depuis la
+    route gèle toute l'API le temps de l'aller-retour (~140 ms en prod).
+    Elle doit passer par une dépendance synchrone, lancée dans un thread."""
+    import asyncio
+
+    from sqlalchemy import event
+    from sqlalchemy.engine import Engine
+
+    sur_la_boucle = []
+
+    def noter(conn, curseur, instruction, *args):
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return  # thread de travail : la boucle reste libre
+        sur_la_boucle.append(instruction)
+
+    event.listen(Engine, "before_cursor_execute", noter)
+    try:
+        reponse = client.get("/decouverte/extraits", headers=_entete(jeton))
+    finally:
+        event.remove(Engine, "before_cursor_execute", noter)
+    assert reponse.status_code == 200
+    assert sur_la_boucle == []
