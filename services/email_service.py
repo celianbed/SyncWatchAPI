@@ -161,7 +161,8 @@ def envoyer_mail_compte_existant(
 
 def envoyer_alerte_signalement(
     envoyeur: Envoyeur, id_signalement: int, signaleur: str, motif: str,
-    id_avis: int | None, id_vise: int | None, precision: str | None,
+    id_avis: int | None, id_collection: int | None, id_vise: int | None,
+    precision: str | None,
 ) -> None:
     """Prévient l'éditeur qu'un contenu est signalé.
 
@@ -169,7 +170,9 @@ def envoyer_alerte_signalement(
     l'exploitant, qui tranchera depuis la base. La directive 1.2 de l'App Store
     demande une réponse « en temps voulu » — encore faut-il être au courant.
     """
-    cible = f"avis #{id_avis}" if id_avis is not None else f"utilisateur #{id_vise}"
+    cible = (f"avis #{id_avis}" if id_avis is not None
+             else f"collection #{id_collection}" if id_collection is not None
+             else f"utilisateur #{id_vise}")
     corps = (
         f"Signalement #{id_signalement}\n"
         f"Cible   : {cible}\n"

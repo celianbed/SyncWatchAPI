@@ -50,9 +50,11 @@ class Signalement(Base):
     id_signalement: Mapped[int] = mapped_column(primary_key=True)
     id_signaleur: Mapped[int] = mapped_column(
         ForeignKey("utilisateur.id_utilisateur", ondelete="CASCADE"))
-    # arc exclusif : un avis OU une personne
+    # arc exclusif : un avis, une collection OU une personne
     id_avis: Mapped[int | None] = mapped_column(
         ForeignKey("avis.id_avis", ondelete="CASCADE"))
+    id_collection: Mapped[int | None] = mapped_column(
+        ForeignKey("collection.id_collection", ondelete="CASCADE"))
     id_vise: Mapped[int | None] = mapped_column(
         ForeignKey("utilisateur.id_utilisateur", ondelete="CASCADE"))
     motif: Mapped[str] = mapped_column(String(30))
@@ -63,7 +65,8 @@ class Signalement(Base):
 
     __table_args__ = (
         CheckConstraint(
-            "(id_avis IS NOT NULL)::int + (id_vise IS NOT NULL)::int = 1",
+            "(id_avis IS NOT NULL)::int + (id_collection IS NOT NULL)::int "
+            "+ (id_vise IS NOT NULL)::int = 1",
             name="chk_signalement_cible"),
         CheckConstraint("statut IN ('nouveau','traite','rejete')",
                         name="chk_statut_signalement"),

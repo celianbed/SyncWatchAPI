@@ -9,6 +9,7 @@ from models.notification import Appareil, Notification
 from models.abonnement import Abonnement
 from models.casting import Acteur, CastingFilm, CastingSerie
 from models.moderation import Blocage, Signalement
+from models.collection import Collection, ElementCollection, LikeCollection
 
 __all__ = [
     "Utilisateur",
@@ -21,4 +22,5 @@ __all__ = [
     "Abonnement",
     "Acteur", "CastingSerie", "CastingFilm",
     "Blocage", "Signalement",
+    "Collection", "ElementCollection", "LikeCollection",
 ]

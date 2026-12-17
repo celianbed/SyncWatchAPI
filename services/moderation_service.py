@@ -65,7 +65,7 @@ def debloquer(db: Session, id_bloqueur: int, id_bloque: int) -> None:
 
 
 def deja_signale(db: Session, id_signaleur: int, *, id_avis: int | None = None,
-                 id_vise: int | None = None) -> bool:
+                 id_collection: int | None = None, id_vise: int | None = None) -> bool:
     """Cette personne a-t-elle déjà signalé cette cible ?
 
     Sans cette vérification, un même compte pouvait empiler les signalements
@@ -73,6 +73,8 @@ def deja_signale(db: Session, id_signaleur: int, *, id_avis: int | None = None,
     comme sanction se retournait contre celui qui doit trancher.
     """
     condition = (Signalement.id_avis == id_avis if id_avis is not None
+                 else Signalement.id_collection == id_collection
+                 if id_collection is not None
                  else Signalement.id_vise == id_vise)
     return db.scalar(select(Signalement.id_signalement).where(
         Signalement.id_signaleur == id_signaleur, condition)) is not None
