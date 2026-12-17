@@ -85,6 +85,13 @@ pas TMDB.
   dans Sentry (`journal.exception`), pas disparaître.
 - Les clés YouTube et les autres données TMDB sont injectées dans l'app : les
   traiter comme non fiables.
+- **Chaque requête SQL coûte environ 140 ms en prod** : l'API (Render, aux
+  États-Unis) et Neon (Francfort) sont sur deux continents. Compter les
+  allers-retours (boucles, N+1, relations paresseuses), pas seulement les
+  lignes.
+- **Une route `async def` qui touche la session SQL gèle toute l'API** le temps
+  de ses requêtes. Un travail long (plus de quelques secondes) ne se fait pas
+  dans la requête : voir `api/taches.py`, où le scan tourne dans un thread.
 
 ## Façon de travailler
 
@@ -98,3 +105,6 @@ pas TMDB.
 - `relecteur-fastapi` : relecture d'une branche ou d'une route avant de pousser.
 - `chasseur-echecs-silencieux` : erreurs avalées, tâches de fond qui
   échouent sans alerte.
+- `chasseur-lenteurs` : boucle gelée par une route async, requêtes SQL en
+  boucle, appels TMDB en série ou en double, tâches trop longues pour leur
+  cron.
