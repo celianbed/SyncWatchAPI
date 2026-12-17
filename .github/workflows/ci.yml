@@ -33,7 +33,6 @@ jobs:
       # réseau) mais vérifient la présence de l'en-tête Authorization: Bearer.
       TMDB_API_TOKEN: jeton-tmdb-de-test-ci
       RATE_LIMIT_ACTIF: "false"
-      NOTIFICATIONS_PLANIFIEES: "false"
 
     steps:
       - uses: actions/checkout@v4
