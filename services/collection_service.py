@@ -15,7 +15,8 @@ from services import moderation_service
 
 MAX_COLLECTIONS = 50
 MAX_ELEMENTS = 200
-NB_AFFICHES = 4
+# collage de couverture : l'app dispose jusqu'à 9 affiches en grille (3×3)
+NB_AFFICHES = 9
 NB_GENRES = 3
 
 
@@ -71,7 +72,7 @@ def resumer(db: Session, collections: list[Collection], id_lecteur: int,
         LikeCollection.id_utilisateur == id_lecteur,
         LikeCollection.id_collection.in_(ids))))
 
-    # mosaïque : les premières affiches de chaque collection, dans l'ordre
+    # collage : les premières affiches de chaque collection, dans l'ordre
     affiche = func.coalesce(Serie.affiche, Film.affiche)
     rangees = (
         select(ElementCollection.id_collection, affiche.label("affiche"),

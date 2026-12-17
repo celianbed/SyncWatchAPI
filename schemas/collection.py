@@ -66,7 +66,8 @@ class CollectionResume(BaseModel):
     nombre_elements: int
     nombre_likes: int
     je_like: bool
-    # mosaïque de couverture : les affiches des premiers titres, dans l'ordre
+    # collage de couverture : les affiches des premiers titres, dans l'ordre
+    # (NB_AFFICHES au plus)
     affiches: list[str]
     # genres les plus présents dans la collection
     genres: list[str]

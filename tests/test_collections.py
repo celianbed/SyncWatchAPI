@@ -101,6 +101,15 @@ class TestContenu:
         # « Drame » est commun à la série et au film : il passe en tête
         assert detail["genres"] == ["Drame", "Science-Fiction & Fantastique"]
 
+    def test_le_collage_est_borne(self, client, jeton, en_cache, monkeypatch):
+        monkeypatch.setattr(collection_service, "NB_AFFICHES", 1)
+        id_c = _creer(client, jeton)["id_collection"]
+        _ajouter(client, jeton, id_c)
+        _ajouter(client, jeton, id_c, "film", REF_FILM)
+        detail = client.get(f"/collections/{id_c}", headers=_h(jeton)).json()
+        assert len(detail["elements"]) == 2
+        assert detail["affiches"] == ["/affiche.jpg"]
+
     def test_pas_de_doublon(self, client, jeton, en_cache):
         id_collection = _creer(client, jeton)["id_collection"]
         assert _ajouter(client, jeton, id_collection).status_code == 201
