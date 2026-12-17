@@ -75,10 +75,27 @@ def test_rate_limit_recherche(client_connecte):
     limiteur.enabled = True
     limiteur.reset()
     try:
-        codes = [client_connecte.get("/search/tendances").status_code for _ in range(35)]
+        codes = [client_connecte.get("/search", params={"q": "chroniques"}).status_code
+                 for _ in range(35)]
     finally:
         limiteur.enabled = False
         limiteur.reset()
+    assert 429 in codes
+
+
+def test_rate_limit_exploration(client_connecte):
+    """Les rangées de l'accueil ont un quota plus large (une dizaine par
+    ouverture), mais plafonné quand même."""
+    from core.limitation import limiteur
+    limiteur.enabled = True
+    limiteur.reset()
+    try:
+        codes = [client_connecte.get("/search/mieux-notes").status_code
+                 for _ in range(95)]
+    finally:
+        limiteur.enabled = False
+        limiteur.reset()
+    assert codes[:30] == [200] * 30  # une ouverture d'accueil passe largement
     assert 429 in codes
 
 

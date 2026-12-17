@@ -108,6 +108,16 @@ FILMS_A_L_AFFICHE = {
     ]
 }
 
+# /movie/upcoming : un film déjà sorti (TMDB en laisse) et un à venir
+PROCHAINEMENT = {
+    "results": [
+        {"id": 901, "title": "Déjà Sorti", "poster_path": "/sorti.jpg",
+         "release_date": "2000-01-01", "vote_average": 6.0},
+        {"id": 902, "title": "Le Film de 2099", "poster_path": "/futur.jpg",
+         "release_date": "2099-06-01", "vote_average": 0},
+    ]
+}
+
 # /watch/providers : offres par pays (données JustWatch)
 PLATEFORMES = {
     "results": {
@@ -153,6 +163,10 @@ class FauxClientTMDB:
 
     def __init__(self):
         self.compteurs = Counter()
+        self.filtres_decouverte = []
+        # /recommendations par titre : {(media, id): charge utile}, sinon la
+        # réponse par défaut (SIMILAIRES_TV / SIMILAIRES_FILM)
+        self.recommandations = {}
 
     async def search_multi(self, requete):
         self.compteurs["search_multi"] += 1
@@ -163,13 +177,23 @@ class FauxClientTMDB:
         self.compteurs["tendances"] += 1
         return copy.deepcopy(RECHERCHE_MULTI)
 
-    async def series_a_l_antenne(self):
+    async def series_a_l_antenne(self, page=1):
         self.compteurs["series_a_l_antenne"] += 1
         return copy.deepcopy(SERIES_A_L_ANTENNE)
 
-    async def films_a_l_affiche(self):
+    async def films_a_l_affiche(self, page=1):
         self.compteurs["films_a_l_affiche"] += 1
         return copy.deepcopy(FILMS_A_L_AFFICHE)
+
+    async def prochainement(self, page=1):
+        self.compteurs["prochainement"] += 1
+        return copy.deepcopy(PROCHAINEMENT)
+
+    async def decouvrir(self, media, page=1, **filtres):
+        """Garde les filtres reçus : les tests vérifient ce qui part chez TMDB."""
+        self.compteurs["decouvrir"] += 1
+        self.filtres_decouverte.append((media, page, filtres))
+        return copy.deepcopy(SERIES_A_L_ANTENNE if media == "tv" else FILMS_A_L_AFFICHE)
 
     async def plateformes(self, media, tmdb_id):
         self.compteurs["plateformes"] += 1
@@ -177,6 +201,11 @@ class FauxClientTMDB:
 
     async def similaires(self, media, tmdb_id):
         self.compteurs["similaires"] += 1
+        if (media, tmdb_id) in self.recommandations:
+            reponse = self.recommandations[(media, tmdb_id)]
+            if isinstance(reponse, Exception):
+                raise reponse
+            return copy.deepcopy(reponse)
         return copy.deepcopy(SIMILAIRES_TV if media == "tv" else SIMILAIRES_FILM)
 
     async def videos(self, media, tmdb_id):

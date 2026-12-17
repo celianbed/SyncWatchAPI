@@ -57,13 +57,22 @@ class ClientTMDB:
         """
         return await self._get("/trending/all/week", page=page)
 
-    async def series_a_l_antenne(self) -> dict | None:
+    async def series_a_l_antenne(self, page: int = 1) -> dict | None:
         """Séries avec un épisode diffusé ces prochains jours."""
-        return await self._get("/tv/on_the_air")
+        return await self._get("/tv/on_the_air", page=page)
 
-    async def films_a_l_affiche(self) -> dict | None:
+    async def films_a_l_affiche(self, page: int = 1) -> dict | None:
         """Films actuellement en salles."""
-        return await self._get("/movie/now_playing")
+        return await self._get("/movie/now_playing", page=page, region="FR")
+
+    async def prochainement(self, page: int = 1) -> dict | None:
+        """Films qui sortent bientôt en salles en France."""
+        return await self._get("/movie/upcoming", page=page, region="FR")
+
+    async def decouvrir(self, media: str, page: int = 1, **filtres) -> dict | None:
+        """Recherche par critères (/discover) : genre, plateforme, dates…
+        Les filtres sont ceux de TMDB (ex. with_genres, with_watch_providers)."""
+        return await self._get(f"/discover/{media}", page=page, **filtres)
 
     async def plateformes(self, media: str, tmdb_id: int) -> dict | None:
         """Offres de visionnage par pays (media = "tv" ou "movie").

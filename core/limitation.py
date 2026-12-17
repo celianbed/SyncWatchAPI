@@ -57,6 +57,10 @@ LIMITE_ENVOI_MAIL = "3/hour"        # email bombing + quota Brevo
 # Recherche : publique et non authentifiée, chaque appel coûte une requête TMDB
 # (quota TMDB + CPU Render) → plus strict que le filet global.
 LIMITE_RECHERCHE = "30/minute"
+# Exploration (rangées de l'accueil, listes « Voir tout ») : l'accueil en charge
+# une dizaine d'un coup et le défilement infini une par page. Presque toujours
+# servies par le cache : un quota plus large suffit à couper l'abus.
+LIMITE_EXPLORATION = "90/minute"
 
 
 # ── Quotas par cible (adresse mail, identifiant) ─────────────────────────────
