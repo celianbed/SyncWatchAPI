@@ -35,6 +35,8 @@ class EtatVisionnageFilm(BaseModel):
     # le film est-il en attente dans la liste « À voir » ? Sans cette information,
     # le bouton ne pouvait ni refléter son état, ni proposer de se rétracter.
     dans_a_voir: bool = False
+    # le cœur de la fiche : sans lui, l'app ne pouvait pas mettre un film en favori
+    favori: bool = False
 
 
 class ProchainEpisode(BaseModel):

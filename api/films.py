@@ -1,5 +1,5 @@
 # api/films.py
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -45,6 +45,7 @@ async def fiche_film(
              status_code=status.HTTP_201_CREATED)
 async def suivre_film(
     reference_tmdb: int,
+    response: Response,
     donnees: SuiviFilmCreation | None = None,
     utilisateur: Utilisateur = Depends(utilisateur_courant),
     db: Session = Depends(get_db),
@@ -59,7 +60,15 @@ async def suivre_film(
     deja = db.get(SuivreFilm, {"id_utilisateur": utilisateur.id_utilisateur,
                                "id_film": film.id_film})
     if deja is not None:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Film déjà suivi.")
+        # Le film est déjà là : vu (marquer vu passe le statut à 'vu') ou en
+        # favori. Répondre 409 bloquait « À voir plus tard » sur un film déjà vu :
+        # on applique simplement le statut demandé.
+        deja.statut = donnees.statut
+        deja.favori = deja.favori or donnees.favori
+        db.commit()
+        db.refresh(deja)
+        response.status_code = status.HTTP_200_OK
+        return deja
 
     suivi = SuivreFilm(id_utilisateur=utilisateur.id_utilisateur, id_film=film.id_film,
                        statut=donnees.statut, favori=donnees.favori)
@@ -80,7 +89,58 @@ def ne_plus_suivre_film(
                                          "id_film": film.id_film})
     if not suivi:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Film non suivi.")
-    db.delete(suivi)
+    if suivi.favori:
+        # « Retirer de ma liste » ne doit pas faire perdre le favori
+        suivi.statut = "vu"
+    else:
+        db.delete(suivi)
+    db.commit()
+
+
+@router.put("/{reference_tmdb}/favori", response_model=SuiviFilmPublic)
+def mettre_film_en_favori(
+    reference_tmdb: int,
+    utilisateur: Utilisateur = Depends(utilisateur_courant),
+    db: Session = Depends(get_db),
+):
+    """Met le film en favori. Idempotent.
+
+    Le film est en cache : la fiche qui porte le bouton l'a chargé. Un film qui
+    n'était pas suivi est ajouté hors de la liste « À voir ».
+    """
+    film = film_par_reference(db, reference_tmdb)
+    if film is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Film inconnu.")
+    suivi = db.get(SuivreFilm, {"id_utilisateur": utilisateur.id_utilisateur,
+                                "id_film": film.id_film})
+    if suivi is None:
+        suivi = SuivreFilm(id_utilisateur=utilisateur.id_utilisateur,
+                           id_film=film.id_film, statut="vu", favori=True)
+        db.add(suivi)
+    else:
+        suivi.favori = True
+    db.commit()
+    db.refresh(suivi)
+    return suivi
+
+
+@router.delete("/{reference_tmdb}/favori", status_code=status.HTTP_204_NO_CONTENT)
+def retirer_film_des_favoris(
+    reference_tmdb: int,
+    utilisateur: Utilisateur = Depends(utilisateur_courant),
+    db: Session = Depends(get_db),
+):
+    """Retire le favori. Idempotent. Le film reste dans « À voir » s'il y était."""
+    film = film_par_reference(db, reference_tmdb)
+    suivi = film and db.get(SuivreFilm, {"id_utilisateur": utilisateur.id_utilisateur,
+                                         "id_film": film.id_film})
+    if not suivi:
+        return
+    if suivi.statut == "a_voir":
+        suivi.favori = False
+    else:
+        # gardé seulement pour le favori : plus rien ne le retient
+        db.delete(suivi)
     db.commit()
 
 
@@ -131,7 +191,8 @@ def etat_visionnage_film(
                                 "id_film": film.id_film})
     return EtatVisionnageFilm(
         deja_vu=nombre > 0, nombre_visionnages=nombre,
-        dans_a_voir=suivi is not None and suivi.statut == "a_voir")
+        dans_a_voir=suivi is not None and suivi.statut == "a_voir",
+        favori=suivi is not None and suivi.favori)
 
 
 @router.get("/{reference_tmdb}/similaires", response_model=list[ResultatRecherche])

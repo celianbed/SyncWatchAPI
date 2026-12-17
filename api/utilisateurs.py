@@ -150,18 +150,24 @@ def mes_a_voir(
     utilisateur: Utilisateur = Depends(utilisateur_courant),
     db: Session = Depends(get_db),
 ):
-    """Films mis de côté pour plus tard — carrousel du profil.
+    """Séries et films mis de côté pour plus tard — carrousel du profil.
 
-    Les séries ne sont pas concernées : une série « à voir » remonte déjà dans
-    « À regarder ce soir » (cf. STATUTS_ACTIFS), alors qu'un film mis de côté
-    n'apparaissait nulle part.
+    Les séries d'abord, les plus récemment ajoutées en tête ; puis les films.
+    Sans les séries, une série mise « à voir » n'apparaissait dans aucune liste
+    du profil.
     """
+    series = db.scalars(
+        select(Serie).join(SuivreSerie, SuivreSerie.id_serie == Serie.id_serie)
+        .where(SuivreSerie.id_utilisateur == utilisateur.id_utilisateur,
+               SuivreSerie.statut_suivi == "a_voir")
+        .order_by(SuivreSerie.date_ajout.desc())).all()
     films = db.scalars(
         select(Film).join(SuivreFilm, SuivreFilm.id_film == Film.id_film)
         .where(SuivreFilm.id_utilisateur == utilisateur.id_utilisateur,
                SuivreFilm.statut == "a_voir")
         .order_by(Film.titre)).all()  # suivre_film n'horodate pas les ajouts
-    return [ResultatRecherche.depuis_film(f) for f in films]
+    return ([ResultatRecherche.depuis_serie(s) for s in series]
+            + [ResultatRecherche.depuis_film(f) for f in films])
 
 
 @router.get("/moi/films-vus", response_model=list[ResultatRecherche])

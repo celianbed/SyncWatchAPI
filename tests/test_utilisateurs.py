@@ -230,3 +230,21 @@ def test_films_vus_exclus_de_la_liste_a_voir(client, jeton, db):
 
 def test_a_voir_exige_un_jeton(client):
     assert client.get("/utilisateurs/moi/a-voir").status_code == 401
+
+
+def test_mes_a_voir_inclut_les_series(client, jeton):
+    """Non-régression : une série mise « à voir » n'apparaissait dans aucune
+    liste du profil, seuls les films y étaient."""
+    client.post(f"/series/{REF_SERIE}/suivre", headers=_entete(jeton),
+                json={"statut_suivi": "a_voir"})
+    client.post(f"/films/{REF_FILM}/suivre", headers=_entete(jeton),
+                json={"statut": "a_voir"})
+    liste = client.get("/utilisateurs/moi/a-voir", headers=_entete(jeton)).json()
+    assert [(r["type"], r["reference_tmdb"]) for r in liste] == [
+        ("serie", REF_SERIE), ("film", REF_FILM)]
+
+
+def test_mes_a_voir_exclut_les_series_commencees(client, jeton):
+    client.post(f"/series/{REF_SERIE}/suivre", headers=_entete(jeton),
+                json={"statut_suivi": "en_cours"})
+    assert client.get("/utilisateurs/moi/a-voir", headers=_entete(jeton)).json() == []

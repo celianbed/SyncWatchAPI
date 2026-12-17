@@ -59,6 +59,8 @@ class SuivreFilm(Base):
         ForeignKey("utilisateur.id_utilisateur", ondelete="CASCADE"), primary_key=True)
     id_film: Mapped[int] = mapped_column(
         ForeignKey("film.id_film", ondelete="CASCADE"), primary_key=True)
+    # 'a_voir' : dans la liste « À voir » ; 'vu' : hors de cette liste (vu, ou
+    # gardé seulement parce qu'il est en favori)
     statut: Mapped[str] = mapped_column(String(10))
     favori: Mapped[bool] = mapped_column(Boolean, server_default="false")
 
