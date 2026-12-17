@@ -5,6 +5,8 @@ from pathlib import Path
 # racine du dépôt, pour que les imports absolus (core, db, models, ...) fonctionnent
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from datetime import datetime, timedelta
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, func, select, text
@@ -14,7 +16,9 @@ from sqlalchemy.orm import Session
 from api.dependances import cache_partage, client_tmdb, envoyeur_mail
 from core.config import settings
 
-settings.NOTIFICATIONS_PLANIFIEES = False  # pas de job APScheduler pendant les tests
+# Le .env local peut contenir le compte de service Firebase : sans ça, les tests
+# enverraient de vrais push FCM (réseau) vers des jetons factices.
+settings.FIREBASE_CREDENTIALS_JSON = ""
 settings.RATE_LIMIT_ACTIF = False  # les tests enchaînent les appels : pas de 429
 
 from core.limitation import limiteur  # noqa: E402
@@ -67,6 +71,23 @@ def aujourdhui(db):
     """Date du jour selon Postgres (même source que les requêtes SQL) — évite les
     décalages avec l'heure locale, donc des tests non flaky quel que soit le fuseau."""
     return db.scalar(select(func.current_date()))
+
+
+@pytest.fixture()
+def paris_a_10h(monkeypatch):
+    """Le scan des diffusions ne notifie qu'en journée, à l'heure de Paris : on
+    fige l'horloge à 10 h aujourd'hui, pour des tests indépendants de l'heure."""
+    from services import notification_service
+    maintenant = datetime.now(notification_service.FUSEAU_UTILISATEURS).replace(
+        hour=10, minute=0, second=0, microsecond=0)
+    monkeypatch.setattr(notification_service, "_maintenant", lambda: maintenant)
+    return maintenant
+
+
+@pytest.fixture()
+def hier(paris_a_10h):
+    """La veille à Paris : la date TMDB des épisodes que le scan notifie."""
+    return paris_a_10h.date() - timedelta(days=1)
 
 
 @pytest.fixture()

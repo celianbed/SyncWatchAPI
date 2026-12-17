@@ -1,8 +1,8 @@
 # api/taches.py — tâches déclenchées par un cron externe (cron-job.org, etc.)
 #
-# En hébergement gratuit (Render), le service s'endort : APScheduler ne peut pas
-# garantir le job de 8 h. Un cron externe appelle ces endpoints à la place,
-# authentifié par le header X-Cron-Secret.
+# Pas de planificateur dans le processus : un redéploiement au mauvais moment
+# ferait perdre un passage. Un cron externe appelle ces endpoints, authentifié
+# par le header X-Cron-Secret.
 import asyncio
 import hmac
 import logging
@@ -68,8 +68,9 @@ def scan_diffusions(
     ouvrir_session: FabriqueSession = Depends(fabrique_session),
     ouvrir_tmdb: FabriqueTMDB = Depends(fabrique_tmdb),
 ):
-    """Lance le pipeline quotidien (resynchronisation TMDB des séries suivies,
-    puis notifications des épisodes diffusés aujourd'hui) et répond aussitôt.
+    """Lance le pipeline des diffusions (resynchronisation TMDB des séries
+    suivies, puis notifications des épisodes diffusés la veille) et répond
+    aussitôt.
 
     Le scan dure plusieurs minutes : le cron externe abandonne au bout de 30 s.
     Le résultat part dans les journaux, et une erreur dans Sentry.
@@ -98,5 +99,5 @@ async def _scanner(ouvrir_session: FabriqueSession,
                    ouvrir_tmdb: FabriqueTMDB) -> tuple[int, int]:
     async with ouvrir_tmdb() as tmdb:
         with ouvrir_session() as db:
-            return await notification_service.pipeline_quotidien(
+            return await notification_service.pipeline_diffusions(
                 db, tmdb, notification_service.pousseur_par_defaut())

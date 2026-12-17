@@ -12,8 +12,9 @@ bcrypt==5.1.0
 PyJWT==2.15.1
 python-multipart==0.0.34
 httpx==0.28.1
+# base des fuseaux pour zoneinfo (Europe/Paris) si le système n'en a pas.
+tzdata==2026.6
 redis==8.1.0
-apscheduler==3.11.3
 slowapi==0.1.10
 # 3.x : l'extra [fastapi] n'existe plus, l'intégration est détectée seule.
 # Réglages de collecte : core/suivi_erreurs.py (les défauts de la v3 sont larges).

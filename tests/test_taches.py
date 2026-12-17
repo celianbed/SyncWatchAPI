@@ -64,16 +64,16 @@ def test_mauvais_secret(client, secret_configure):
     assert client.post("/taches/scan-diffusions").status_code == 403
 
 
-def test_pipeline_complet(client, jeton, db, secret_configure, monkeypatch, aujourdhui,
+def test_pipeline_complet(client, jeton, db, secret_configure, monkeypatch, hier,
                           journal_scan, tmdb_faux):
-    """TMDB annonce S02E02 pour aujourd'hui : la resync met le cache à jour,
-    le scan crée la notification."""
+    """TMDB date S02E02 d'hier : la resync met le cache à jour, le scan crée
+    la notification."""
     client.post(f"/series/{REF_SERIE}/suivre", headers=_entete(jeton))
     client.post("/appareils", headers=_entete(jeton),
                 json={"jeton_notif": "fcm-1", "plateforme": "android"})
     # dans le cache, S02E02 n'a pas de date ; côté TMDB elle vient de tomber
     monkeypatch.setitem(faux_tmdb.SAISONS[2]["episodes"][1],
-                        "air_date", aujourdhui.isoformat())
+                        "air_date", hier.isoformat())
 
     tmdb_faux.compteurs.clear()
     reponse = client.post("/taches/scan-diffusions", headers=secret_configure)
@@ -86,7 +86,7 @@ def test_pipeline_complet(client, jeton, db, secret_configure, monkeypatch, aujo
 
     # le cache reflète bien la nouvelle date
     episode = db.scalar(select(Episode).where(Episode.reference_tmdb == 2002))
-    assert episode.date_diffusion == aujourdhui
+    assert episode.date_diffusion == hier
 
     notifications = client.get("/notifications", headers=_entete(jeton)).json()
     assert len(notifications) == 1
@@ -125,7 +125,7 @@ def test_un_scan_qui_plante_part_dans_les_journaux(client, secret_configure,
     elle doit être journalisée (donc envoyée à Sentry), pas avalée."""
     def en_panne(*args, **kwargs):
         raise RuntimeError("base injoignable")
-    monkeypatch.setattr(notification_service, "scanner_diffusions_du_jour", en_panne)
+    monkeypatch.setattr(notification_service, "scanner_diffusions", en_panne)
 
     assert client.post("/taches/scan-diffusions",
                        headers=secret_configure).status_code == 202

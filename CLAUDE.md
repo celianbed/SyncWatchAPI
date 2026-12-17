@@ -72,8 +72,9 @@ Elles sont déclenchées par cron-job.org, pas par l'API (voir le README) :
   Il répond 202 aussitôt et tourne dans un thread (plusieurs minutes) : son
   bilan est dans les journaux Render, pas dans la réponse.
 
-APScheduler (`NOTIFICATIONS_PLANIFIEES`) reste éteint : il ne resynchronise
-pas TMDB.
+Pas de planificateur dans l'API (APScheduler retiré) : le cron externe est le
+seul déclencheur. Un épisode est notifié le lendemain de sa date TMDB, entre
+9 h et 22 h à Paris, avec un jour de rattrapage (`scanner_diffusions`).
 
 ## Pièges connus
 

@@ -1,13 +1,14 @@
 # services/notification_service.py — scan des diffusions du jour + envoi push
 import json
 import logging
+from datetime import datetime, timedelta
 from typing import Protocol
+from zoneinfo import ZoneInfo
 
-from sqlalchemy import and_, delete, func, select
+from sqlalchemy import and_, delete, func, select, update
 from sqlalchemy.orm import Session
 
 from core.config import settings
-from db.database import SessionLocal
 from models import Appareil, Episode, Notification, Saison, Serie, SuivreSerie
 from services import catalogue_service
 from services.tmdb_client import ClientTMDB
@@ -22,6 +23,18 @@ STATUTS_A_RESYNCHRONISER = ("a_voir", "en_cours", "terminee", "en_pause")
 # Notifications de diffusion : « terminée » redevient d'actualité dès qu'un
 # épisode sort, alors qu'« en pause » est un retrait volontaire qu'on respecte.
 STATUTS_NOTIFIES = ("a_voir", "en_cours", "terminee")
+
+# Les utilisateurs sont en France : c'est leur jour et leur heure qui comptent,
+# pas l'UTC de Neon.
+FUSEAU_UTILISATEURS = ZoneInfo("Europe/Paris")
+# Pas de push de diffusion la nuit : hors de cette plage, le scan n'envoie rien
+# et le premier passage de la matinée s'en charge.
+HEURE_DEBUT_PUSH = 9
+HEURE_FIN_PUSH = 22
+# Un épisode est notifié le lendemain de sa date TMDB, ou le surlendemain si
+# tous les passages du lendemain ont échoué. Au-delà, on ne réveille pas un
+# vieil épisode.
+JOURS_DE_RATTRAPAGE = 2
 
 
 class Pousseur(Protocol):
@@ -111,6 +124,31 @@ def _purger_jetons(db: Session, jetons: list[str]) -> None:
     journal.info("Push : %d jeton(s) périmé(s) retiré(s)", len(jetons))
 
 
+def _pousser(db: Session, pousseur: Pousseur, id_utilisateur: int, contenu: str,
+             donnees: dict) -> None:
+    """Push vers les appareils de l'utilisateur, une fois sa notification en base.
+
+    Une panne FCM est journalisée (donc envoyée à Sentry) sans remonter : la
+    notification existe déjà, elle ne sera ni perdue ni renvoyée, et les autres
+    destinataires d'un lot sont quand même servis.
+    """
+    jetons = db.scalars(select(Appareil.jeton_notif).where(
+        Appareil.id_utilisateur == id_utilisateur)).all()
+    if not jetons:
+        # sans cette trace, un push absent était indiscernable d'un push envoyé
+        journal.info("Push ignoré : aucun appareil enregistré pour l'utilisateur %d",
+                     id_utilisateur)
+        return
+    try:
+        _purger_jetons(db, pousseur.envoyer(
+            list(jetons), "SyncWatch", contenu, donnees,
+            badge=_non_lues(db, id_utilisateur)))
+        db.commit()
+    except Exception:
+        db.rollback()
+        journal.exception("Push impossible pour l'utilisateur %d", id_utilisateur)
+
+
 def notifier(db: Session, id_destinataire: int, type_: str, contenu: str, *,
              pousseur: Pousseur | None = None, id_acteur: int | None = None,
              id_serie: int | None = None, id_film: int | None = None,
@@ -127,72 +165,88 @@ def notifier(db: Session, id_destinataire: int, type_: str, contenu: str, *,
     db.add(notif)
     db.commit()
     db.refresh(notif)
-
-    jetons = db.scalars(select(Appareil.jeton_notif).where(
-        Appareil.id_utilisateur == id_destinataire)).all()
-    if not jetons:
-        # sans cette trace, un push absent était indiscernable d'un push
-        # envoyé : la fonction sortait sans rien dire.
-        journal.info("Push ignoré : aucun appareil enregistré pour l'utilisateur %d",
-                     id_destinataire)
-        return notif
-
-    _purger_jetons(db, (pousseur or pousseur_par_defaut()).envoyer(
-        list(jetons), "SyncWatch", contenu[:255], donnees or {},
-        badge=_non_lues(db, id_destinataire)))
-    db.commit()
+    _pousser(db, pousseur or pousseur_par_defaut(), id_destinataire, contenu[:255],
+             donnees or {})
     return notif
 
 
-def scanner_diffusions_du_jour(db: Session, pousseur: Pousseur | None = None) -> int:
-    """Pour chaque épisode diffusé aujourd'hui d'une série suivie active :
-    une notification en base + un push vers les appareils de l'utilisateur.
-    Idempotent : relancer le scan le même jour ne crée pas de doublon.
+def _maintenant() -> datetime:
+    """L'heure qu'il est pour les utilisateurs. Figée dans les tests."""
+    return datetime.now(FUSEAU_UTILISATEURS)
+
+
+def scanner_diffusions(db: Session, pousseur: Pousseur | None = None) -> int:
+    """Notifie aux abonnés les épisodes diffusés la veille : une notification en
+    base, puis un push. Renvoie le nombre de notifications créées.
+
+    - **La veille, pas le jour même** : TMDB donne la date de diffusion locale,
+      souvent américaine. Un épisode diffusé le 15 à 23 h à New York sort le 16
+      à 5 h à Paris : notifié le 15, il était annoncé avant d'exister.
+    - **Avec rattrapage** : la fenêtre couvre JOURS_DE_RATTRAPAGE jours, pour
+      qu'une journée de passages en échec ne perde pas ses épisodes.
+    - **Jamais la nuit** : hors de HEURE_DEBUT_PUSH–HEURE_FIN_PUSH (heure de
+      Paris), rien n'est créé ; le premier passage du matin s'en charge.
+    - **Idempotent** : une notification déjà créée n'est pas recréée.
     """
+    maintenant = _maintenant()
+    if not HEURE_DEBUT_PUSH <= maintenant.hour < HEURE_FIN_PUSH:
+        return 0
+    veille = maintenant.date() - timedelta(days=1)
+    debut = veille - timedelta(days=JOURS_DE_RATTRAPAGE - 1)
+
     lignes = db.execute(
-        select(Episode, Saison.num_saison, Serie, SuivreSerie)
+        select(Episode.id_episode, Episode.num_episode,
+               Episode.titre.label("titre_episode"), Saison.num_saison,
+               Serie.id_serie, Serie.titre.label("titre_serie"), Serie.reference_tmdb,
+               SuivreSerie.id_utilisateur, SuivreSerie.statut_suivi)
         .join(Saison, Episode.id_saison == Saison.id_saison)
         .join(Serie, Saison.id_serie == Serie.id_serie)
         .join(SuivreSerie, and_(
             SuivreSerie.id_serie == Serie.id_serie,
             SuivreSerie.statut_suivi.in_(STATUTS_NOTIFIES)))
-        .where(Episode.date_diffusion == func.current_date())).all()
+        .where(Episode.date_diffusion.between(debut, veille))
+        .order_by(Episode.date_diffusion, Episode.id_episode)).all()
+    if not lignes:
+        return 0
+
+    deja = set(db.execute(
+        select(Notification.id_utilisateur, Notification.id_episode).where(
+            Notification.type == "nouvel_episode",
+            Notification.id_episode.in_({ligne.id_episode for ligne in lignes}))).all())
 
     creees = 0
-    for episode, num_saison, serie, suivi in lignes:
-        id_utilisateur = suivi.id_utilisateur
-        deja = db.scalar(select(Notification.id_notification).where(
-            Notification.id_utilisateur == id_utilisateur,
-            Notification.id_episode == episode.id_episode,
-            Notification.type == "nouvel_episode"))
-        if deja is not None:
+    for ligne in lignes:
+        if (ligne.id_utilisateur, ligne.id_episode) in deja:
             continue
 
-        contenu = f"Nouvel épisode de {serie.titre} : S{num_saison:02d}E{episode.num_episode:02d}"
-        if episode.titre:
-            contenu += f" – {episode.titre}"
-        db.add(Notification(id_utilisateur=id_utilisateur, id_episode=episode.id_episode,
-                            type="nouvel_episode", contenu=contenu[:255]))
-        creees += 1
+        contenu = (f"Nouvel épisode de {ligne.titre_serie} : "
+                   f"S{ligne.num_saison:02d}E{ligne.num_episode:02d}")
+        if ligne.titre_episode:
+            contenu += f" – {ligne.titre_episode}"
+        contenu = contenu[:255]
+        db.add(Notification(id_utilisateur=ligne.id_utilisateur,
+                            id_episode=ligne.id_episode,
+                            type="nouvel_episode", contenu=contenu))
 
         # « terminée » vient de cesser d'être vrai : on repasse la série en cours,
         # sinon elle ne remonterait pas dans « À regarder ce soir » et la
         # notification n'aurait nulle part où mener.
-        if suivi.statut_suivi == "terminee":
-            suivi.statut_suivi = "en_cours"
+        if ligne.statut_suivi == "terminee":
+            db.execute(update(SuivreSerie).where(
+                SuivreSerie.id_utilisateur == ligne.id_utilisateur,
+                SuivreSerie.id_serie == ligne.id_serie,
+                SuivreSerie.statut_suivi == "terminee").values(statut_suivi="en_cours"))
+
+        # En base AVANT le push : si FCM tombe ensuite, la notification existe
+        # et ne sera pas renvoyée toutes les 2 h au passage suivant.
+        db.commit()
+        creees += 1
 
         if pousseur is not None:
-            jetons = db.scalars(select(Appareil.jeton_notif).where(
-                Appareil.id_utilisateur == id_utilisateur)).all()
-            if jetons:
-                # data : ouvre la fiche série au tap sur la notif
-                db.flush()  # pour que la notif qu'on vient d'ajouter compte dans la pastille
-                _purger_jetons(db, pousseur.envoyer(
-                    list(jetons), "SyncWatch", contenu[:255],
-                    {"reference_tmdb": serie.reference_tmdb, "cible": "serie"},
-                    badge=_non_lues(db, id_utilisateur)))
+            # data : ouvre la fiche série au tap sur la notif
+            _pousser(db, pousseur, ligne.id_utilisateur, contenu,
+                     {"reference_tmdb": ligne.reference_tmdb, "cible": "serie"})
 
-    db.commit()
     return creees
 
 
@@ -228,20 +282,10 @@ async def resynchroniser_series_suivies(db: Session, tmdb: ClientTMDB) -> int:
     return len(series)
 
 
-async def pipeline_quotidien(db: Session, tmdb: ClientTMDB,
+async def pipeline_diffusions(db: Session, tmdb: ClientTMDB,
                              pousseur: Pousseur | None) -> tuple[int, int]:
-    """Resynchronise les séries suivies puis notifie les diffusions du jour.
+    """Resynchronise les séries suivies puis notifie les diffusions de la veille.
     Renvoie (séries resynchronisées, notifications créées)."""
     series = await resynchroniser_series_suivies(db, tmdb)
-    notifications = scanner_diffusions_du_jour(db, pousseur)
+    notifications = scanner_diffusions(db, pousseur)
     return series, notifications
-
-
-def job_quotidien() -> None:
-    """Point d'entrée APScheduler : session dédiée, hors requête HTTP."""
-    db = SessionLocal()
-    try:
-        creees = scanner_diffusions_du_jour(db, pousseur_par_defaut())
-        journal.info("Scan des diffusions : %d notification(s) créée(s)", creees)
-    finally:
-        db.close()

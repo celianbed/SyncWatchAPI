@@ -2,7 +2,6 @@
 import logging
 from contextlib import asynccontextmanager
 
-from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi import Depends, FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -29,7 +28,6 @@ if settings.SENTRY_DSN:
     from core.suivi_erreurs import initialiser_sentry
     initialiser_sentry(settings.SENTRY_DSN, settings.SENTRY_ENV)
 from db.database import get_db
-from services import notification_service
 from services.cache import Cache
 from services.tmdb_client import ClientTMDB
 
@@ -50,17 +48,8 @@ async def lifespan(app: FastAPI):
     # cache partagé : REDIS_URL vide = désactivé, l'app recalcule à chaque appel
     app.state.cache = Cache(settings.REDIS_URL)
 
-    planificateur = None
-    if settings.NOTIFICATIONS_PLANIFIEES:
-        planificateur = BackgroundScheduler()
-        planificateur.add_job(notification_service.job_quotidien, "cron",
-                              hour=settings.HEURE_SCAN_NOTIFICATIONS, minute=0)
-        planificateur.start()
-
     yield
 
-    if planificateur is not None:
-        planificateur.shutdown(wait=False)
     await app.state.tmdb.fermer()
     await app.state.cache.fermer()
 

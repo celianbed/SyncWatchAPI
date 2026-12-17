@@ -13,8 +13,8 @@ séparé, `SyncWatchApp`.
 
 ## Stack
 
-FastAPI · SQLAlchemy 2 · PostgreSQL (Neon en prod) · Alembic · APScheduler ·
-JWT (python-jose) · bcrypt · httpx (client TMDB) — déployé sur Render.
+FastAPI · SQLAlchemy 2 · PostgreSQL (Neon en prod) · Alembic ·
+JWT (PyJWT) · bcrypt · httpx (client TMDB) — déployé sur Render.
 
 ## Lancer en local
 
@@ -91,8 +91,7 @@ commande de démarrage et les variables attendues ; **les valeurs font foi
 dans le tableau de bord Render**, à renseigner là.
 
 Variables : `DATABASE_URL` (Neon, avec `?sslmode=require`), `TMDB_API_TOKEN`,
-`SECRET_KEY`, `CRON_SECRET`, `FIREBASE_CREDENTIALS_JSON`, et
-`NOTIFICATIONS_PLANIFIEES=false` (voir ci-dessous).
+`SECRET_KEY`, `CRON_SECRET`, `FIREBASE_CREDENTIALS_JSON`.
 
 ### Tâches cron externes
 
@@ -120,20 +119,27 @@ nouvelle) : 7 sur 119 en décembre 2026, contre 4 min 30 quand il relisait tout.
 L'API (Render, aux États-Unis d'après la latence mesurée) et Neon (Francfort)
 étant sur deux continents, chaque requête SQL coûte environ 140 ms.
 Son bilan (« Scan des diffusions : N série(s)… ») se lit dans les journaux
-Render ; une erreur part dans Sentry. Plusieurs passages par jour : le scan ne
-notifie que les épisodes datés du jour, donc une date ajoutée par TMDB après
-l'unique passage serait perdue. Il est idempotent, et un appel reçu pendant
-qu'un scan tourne est ignoré.
+Render ; une erreur part dans Sentry. Il est idempotent, et un appel reçu
+pendant qu'un scan tourne est ignoré.
+
+Quand un épisode est notifié (`scanner_diffusions`) :
+- **le lendemain de sa date TMDB**, car TMDB donne la date de diffusion locale,
+  souvent américaine : un épisode diffusé le 15 à 23 h à New York sort le 16 à
+  5 h à Paris ;
+- **entre 9 h et 22 h, heure de Paris** : pas de push la nuit ;
+- **avec un jour de rattrapage** : si tous les passages du lendemain échouent,
+  le surlendemain s'en charge.
+
+Chaque notification est enregistrée avant son push : une panne FCM est
+signalée dans Sentry, sans renvoyer le push au passage suivant ni priver les
+autres abonnés.
 
 La valeur de `X-Cron-Secret` est celle de `CRON_SECRET` **dans le tableau de
 bord Render** — elle y est générée, et n'est écrite nulle part dans le dépôt.
 
-### Pourquoi pas le planificateur interne
+### Pourquoi pas de planificateur interne
 
-APScheduler est présent dans `main.py` mais doit rester désactivé
-(`NOTIFICATIONS_PLANIFIEES=false`). Il vit dans le processus : un
-redéploiement à l'heure du job fait perdre la journée, sans rattrapage. Et
-surtout, `job_quotidien` ne resynchronise pas le cache TMDB, contrairement à
-`POST /taches/scan-diffusions` — le scan tournerait alors sur un cache qui
-n'apprend jamais les nouveaux épisodes, et ne créerait aucune notification
-sans lever la moindre erreur.
+L'API n'en a plus (APScheduler retiré en décembre 2026). Il vivait dans le
+processus, donc un redéploiement à l'heure du job faisait perdre le passage, et
+son job ne resynchronisait pas le cache TMDB : il ne créait aucune
+notification, sans lever d'erreur. Le cron externe est le seul déclencheur.

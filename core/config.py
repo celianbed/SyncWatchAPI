@@ -60,9 +60,6 @@ class Settings(BaseSettings):
     # Render : 2 (Cloudflare puis le proxy Render).
     NB_PROXIES_DE_CONFIANCE: int = 0
 
-    # Notifications — scan quotidien des diffusions
-    NOTIFICATIONS_PLANIFIEES: bool = True  # False dans les tests
-    HEURE_SCAN_NOTIFICATIONS: int = 8  # heure locale du job
     # Push FCM (Android) : JSON du compte de service Firebase. Vide = pas de push (mode journal).
     FIREBASE_CREDENTIALS_JSON: str = ""
 
