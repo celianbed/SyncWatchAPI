@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from api.communs import recommandations, serie_ou_404, serie_par_reference
 from api.dependances import client_tmdb, utilisateur_courant
+from core.concurrence import en_thread
 from db.database import get_db
 from models import Episode, Saison, SuivreSerie, Utilisateur, VisionnerEpisode
 from schemas.plateformes import PlateformesVisionnage
@@ -41,7 +42,9 @@ async def fiche_serie(
     serie = await catalogue_service.obtenir_serie(db, tmdb, reference_tmdb)
     if serie is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Série inconnue de TMDB.")
-    return serie
+    # sérialisée dans le thread : les genres se chargent à la demande, et
+    # FastAPI sérialise la réponse d'une route async sur la boucle
+    return await en_thread(SeriePublique.model_validate, serie)
 
 
 @router.post("/{reference_tmdb}/suivre", response_model=SuiviPublic,
@@ -55,29 +58,34 @@ async def suivre_serie(
 ):
     """Suit une série : cache série + saisons + épisodes, puis crée la ligne de suivi."""
     donnees = donnees or SuiviCreation()
+    id_utilisateur = utilisateur.id_utilisateur  # avant tout commit, qui l'expirerait
 
     serie = await catalogue_service.obtenir_serie(db, tmdb, reference_tmdb)
     if serie is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Série inconnue de TMDB.")
+    id_serie = serie.id_serie  # chargée à l'instant : pas de requête
 
-    deja = db.get(SuivreSerie, {"id_utilisateur": utilisateur.id_utilisateur,
-                                "id_serie": serie.id_serie})
-    if deja is not None:
+    if await en_thread(db.get, SuivreSerie, {"id_utilisateur": id_utilisateur,
+                                             "id_serie": id_serie}) is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Série déjà suivie.")
 
     # le détail des épisodes n'est stocké que pour les séries suivies
     await catalogue_service.synchroniser_episodes(db, tmdb, serie)
+    return await en_thread(_creer_suivi, db, id_utilisateur, id_serie, donnees)
 
+
+def _creer_suivi(db: Session, id_utilisateur: int, id_serie: int,
+                 donnees: SuiviCreation) -> SuiviPublic:
     suivi = SuivreSerie(
-        id_utilisateur=utilisateur.id_utilisateur,
-        id_serie=serie.id_serie,
+        id_utilisateur=id_utilisateur,
+        id_serie=id_serie,
         statut_suivi=donnees.statut_suivi,
         favori=donnees.favori,
     )
     db.add(suivi)
     db.commit()
     db.refresh(suivi)
-    return suivi
+    return SuiviPublic.model_validate(suivi)
 
 
 @router.patch("/{reference_tmdb}/suivre", response_model=SuiviPublic)

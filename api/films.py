@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from api.communs import film_par_reference, recommandations
 from api.dependances import client_tmdb, utilisateur_courant
+from core.concurrence import en_thread
 from db.database import get_db
 from models import Film, SuivreFilm, Utilisateur, VisionnerFilm
 from schemas.film import FilmPublic
@@ -38,7 +39,9 @@ async def fiche_film(
     film = await catalogue_service.obtenir_film(db, tmdb, reference_tmdb)
     if film is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Film inconnu de TMDB.")
-    return film
+    # sérialisée dans le thread : les genres se chargent à la demande, et
+    # FastAPI sérialise la réponse d'une route async sur la boucle
+    return await en_thread(FilmPublic.model_validate, film)
 
 
 @router.post("/{reference_tmdb}/suivre", response_model=SuiviFilmPublic,
@@ -52,12 +55,22 @@ async def suivre_film(
     tmdb: ClientTMDB = Depends(client_tmdb),
 ):
     donnees = donnees or SuiviFilmCreation()
+    id_utilisateur = utilisateur.id_utilisateur  # avant tout commit, qui l'expirerait
 
     film = await catalogue_service.obtenir_film(db, tmdb, reference_tmdb)
     if film is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Film inconnu de TMDB.")
 
-    deja = db.get(SuivreFilm, {"id_utilisateur": utilisateur.id_utilisateur,
+    suivi, deja_la = await en_thread(_suivre_film, db, id_utilisateur, film, donnees)
+    if deja_la:
+        response.status_code = status.HTTP_200_OK
+    return suivi
+
+
+def _suivre_film(db: Session, id_utilisateur: int, film: Film,
+                 donnees: SuiviFilmCreation) -> tuple[SuiviFilmPublic, bool]:
+    """Crée ou met à jour le suivi ; (suivi, existait déjà ?)."""
+    deja = db.get(SuivreFilm, {"id_utilisateur": id_utilisateur,
                                "id_film": film.id_film})
     if deja is not None:
         # Le film est déjà là : vu (marquer vu passe le statut à 'vu') ou en
@@ -67,15 +80,14 @@ async def suivre_film(
         deja.favori = deja.favori or donnees.favori
         db.commit()
         db.refresh(deja)
-        response.status_code = status.HTTP_200_OK
-        return deja
+        return SuiviFilmPublic.model_validate(deja), True
 
-    suivi = SuivreFilm(id_utilisateur=utilisateur.id_utilisateur, id_film=film.id_film,
+    suivi = SuivreFilm(id_utilisateur=id_utilisateur, id_film=film.id_film,
                        statut=donnees.statut, favori=donnees.favori)
     db.add(suivi)
     db.commit()
     db.refresh(suivi)
-    return suivi
+    return SuiviFilmPublic.model_validate(suivi), False
 
 
 @router.delete("/{reference_tmdb}/suivre", status_code=status.HTTP_204_NO_CONTENT)
@@ -153,26 +165,30 @@ async def marquer_film_vu(
     tmdb: ClientTMDB = Depends(client_tmdb),
 ):
     """Chaque appel enregistre un visionnage : revoir un film est possible."""
+    id_utilisateur = utilisateur.id_utilisateur  # avant tout commit, qui l'expirerait
     film = await catalogue_service.obtenir_film(db, tmdb, reference_tmdb)
     if film is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Film inconnu de TMDB.")
+    return await en_thread(_marquer_film_vu, db, id_utilisateur, film.id_film)
 
+
+def _marquer_film_vu(db: Session, id_utilisateur: int, id_film: int) -> FilmVu:
     # clock_timestamp() : horloge réelle de la BDD (avance dans la transaction,
     # contrairement à now() figé → pas de collision de PK sur deux visionnages),
     # et surtout même horloge que les épisodes → regroupement cohérent dans les stats.
-    visionnage = VisionnerFilm(id_utilisateur=utilisateur.id_utilisateur,
-                               id_film=film.id_film,
+    visionnage = VisionnerFilm(id_utilisateur=id_utilisateur,
+                               id_film=id_film,
                                date_visionnage=func.clock_timestamp())
     db.add(visionnage)
 
-    suivi = db.get(SuivreFilm, {"id_utilisateur": utilisateur.id_utilisateur,
-                                "id_film": film.id_film})
+    suivi = db.get(SuivreFilm, {"id_utilisateur": id_utilisateur,
+                                "id_film": id_film})
     if suivi is not None:
         suivi.statut = "vu"
     db.commit()
 
-    nombre = _nombre_visionnages(db, utilisateur.id_utilisateur, film.id_film)
-    return FilmVu(id_film=film.id_film, date_visionnage=visionnage.date_visionnage,
+    nombre = _nombre_visionnages(db, id_utilisateur, id_film)
+    return FilmVu(id_film=id_film, date_visionnage=visionnage.date_visionnage,
                   nombre_visionnages=nombre)
 
 

@@ -93,6 +93,10 @@ seul déclencheur. Un épisode est notifié le lendemain de sa date TMDB, entre
 - **Une route `async def` qui touche la session SQL gèle toute l'API** le temps
   de ses requêtes. Un travail long (plus de quelques secondes) ne se fait pas
   dans la requête : voir `api/taches.py`, où le scan tourne dans un thread.
+  Dans une route async, le SQL passe par `core.concurrence.en_thread` (ou une
+  dépendance synchrone), réponse comprise : FastAPI sérialise sur la boucle,
+  et un attribut ORM expiré ou une relation paresseuse y relancerait du SQL.
+  `tests/sonde_boucle.py` vérifie qu'aucune requête ne part de la boucle.
 
 ## Façon de travailler
 

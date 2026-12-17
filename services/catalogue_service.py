@@ -1,10 +1,15 @@
 # services/catalogue_service.py — cache catalogue : upsert à la demande depuis TMDB
+#
+# Les fonctions async sont appelées depuis des routes async : leur SQL passe
+# par `en_thread`, sinon chaque requête gèlerait toute l'API (voir CLAUDE.md).
+import asyncio
 from datetime import date, datetime, timedelta
 
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from core.concurrence import en_thread
 from core.config import settings
 from models import (Acteur, CastingFilm, CastingSerie, Episode, Film, Genre,
                     Saison, Serie, categoriser_film, categoriser_serie)
@@ -14,13 +19,6 @@ from services.tmdb_client import ClientTMDB
 def _date_ou_none(valeur: str | None) -> date | None:
     # TMDB renvoie parfois "" au lieu d'omettre la date
     return date.fromisoformat(valeur) if valeur else None
-
-
-def _est_frais(db: Session, date_maj: datetime) -> bool:
-    # écart mesuré par l'horloge de la BDD (func.now()), pas datetime.now() du process :
-    # un décalage de fuseau process/BDD fausserait sinon la fenêtre de fraîcheur.
-    ecart = db.scalar(select(func.now() - date_maj))
-    return ecart is not None and ecart < timedelta(hours=settings.DUREE_CACHE_HEURES)
 
 
 def upsert_serie(db: Session, donnees: dict) -> Serie:
@@ -136,15 +134,30 @@ def upsert_film(db: Session, donnees: dict) -> Film:
     return db.get(Film, id_film)
 
 
+def _en_cache(db: Session, modele, reference_tmdb: int):
+    """(ligne du cache ou None, fraîche ?) en une seule requête.
+
+    L'âge est mesuré par l'horloge de la BDD (func.now()), pas datetime.now()
+    du process : un décalage de fuseau fausserait la fenêtre de fraîcheur.
+    """
+    ligne = db.execute(
+        select(modele, func.now() - modele.date_maj_cache)
+        .where(modele.reference_tmdb == reference_tmdb)).first()
+    if ligne is None:
+        return None, False
+    titre, age = ligne
+    return titre, age is not None and age < timedelta(hours=settings.DUREE_CACHE_HEURES)
+
+
 async def obtenir_film(db: Session, tmdb: ClientTMDB, reference_tmdb: int) -> Film | None:
     """Renvoie le film du cache si frais, sinon le (re)charge depuis TMDB."""
-    film = db.scalar(select(Film).where(Film.reference_tmdb == reference_tmdb))
-    if film is not None and _est_frais(db, film.date_maj_cache):
+    film, frais = await en_thread(_en_cache, db, Film, reference_tmdb)
+    if frais:
         return film
     donnees = await tmdb.get_film(reference_tmdb, append="credits")
     if donnees is None:
         return film
-    return upsert_film(db, donnees)
+    return await en_thread(upsert_film, db, donnees)
 
 
 async def obtenir_serie(db: Session, tmdb: ClientTMDB, reference_tmdb: int) -> Serie | None:
@@ -152,13 +165,13 @@ async def obtenir_serie(db: Session, tmdb: ClientTMDB, reference_tmdb: int) -> S
 
     Si TMDB ne connaît pas la référence : None (ou le cache périmé s'il existe).
     """
-    serie = db.scalar(select(Serie).where(Serie.reference_tmdb == reference_tmdb))
-    if serie is not None and _est_frais(db, serie.date_maj_cache):
+    serie, fraiche = await en_thread(_en_cache, db, Serie, reference_tmdb)
+    if fraiche:
         return serie
     donnees = await tmdb.get_serie(reference_tmdb, append="credits")
     if donnees is None:
         return serie
-    return upsert_serie(db, donnees)
+    return await en_thread(upsert_serie, db, donnees)
 
 
 def _reprendre_saison_recreee(db: Session, id_serie: int, num_saison: int,
@@ -251,6 +264,11 @@ def _saisons_a_relire(db: Session, id_serie: int, resumes: list[dict]) -> list[d
     return a_relire
 
 
+# Saisons lues en même temps chez TMDB : assez pour ne pas les attendre une
+# à une, assez peu pour rester loin de son quota (~40 requêtes par seconde).
+SAISONS_EN_PARALLELE = 5
+
+
 async def synchroniser_episodes(db: Session, tmdb: ClientTMDB, serie: Serie,
                                 detail: dict | None = None,
                                 seulement_vivantes: bool = False) -> None:
@@ -260,24 +278,42 @@ async def synchroniser_episodes(db: Session, tmdb: ClientTMDB, serie: Serie,
     où le détail des épisodes devient nécessaire) et par la resynchronisation
     quotidienne, qui passe `seulement_vivantes` pour ne relire que les saisons
     susceptibles d'avoir changé, et `detail`, la fiche TMDB qu'elle a déjà.
+
+    Les saisons sont lues chez TMDB en parallèle, puis enregistrées d'un bloc
+    dans un thread : la boucle n'attend jamais la base.
     """
+    # lus dans le thread : après un commit, l'objet est expiré et y accéder
+    # relancerait une requête, ici sur la boucle
+    id_serie, reference = await en_thread(lambda: (serie.id_serie, serie.reference_tmdb))
     if detail is None:
-        detail = await tmdb.get_serie(serie.reference_tmdb)
+        detail = await tmdb.get_serie(reference)
     if detail is None:
         return
 
     resumes = detail.get("seasons", [])
     if seulement_vivantes:
-        resumes = _saisons_a_relire(db, serie.id_serie, resumes)
+        resumes = await en_thread(_saisons_a_relire, db, id_serie, resumes)
 
-    for resume in resumes:
-        donnees_saison = await tmdb.get_saison(serie.reference_tmdb, resume["season_number"])
+    limite = asyncio.Semaphore(SAISONS_EN_PARALLELE)
+
+    async def lire(resume: dict) -> dict | None:
+        async with limite:
+            return await tmdb.get_saison(reference, resume["season_number"])
+
+    saisons = await asyncio.gather(*(lire(resume) for resume in resumes))
+    await en_thread(_enregistrer_saisons, db, id_serie, list(zip(resumes, saisons)))
+
+
+def _enregistrer_saisons(db: Session, id_serie: int,
+                         saisons: list[tuple[dict, dict | None]]) -> None:
+    """Upserte les saisons lues chez TMDB et leurs épisodes, puis valide."""
+    for resume, donnees_saison in saisons:
         if donnees_saison is None:
             continue
 
-        _reprendre_saison_recreee(db, serie.id_serie, resume["season_number"], resume["id"])
+        _reprendre_saison_recreee(db, id_serie, resume["season_number"], resume["id"])
         valeurs_saison = {
-            "id_serie": serie.id_serie,
+            "id_serie": id_serie,
             "reference_tmdb": resume["id"],
             "num_saison": resume["season_number"],
             "titre": donnees_saison.get("name"),

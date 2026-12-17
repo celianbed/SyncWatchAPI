@@ -5,6 +5,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from api.dependances import client_tmdb, envoyeur_mail, utilisateur_courant
+from core.concurrence import en_thread
 from core.limitation import LIMITE_INSCRIPTION, exiger_quota_mail, limiteur
 from core.securite import (creer_jeton_reset, creer_jeton_verification,
                            hacher_mot_de_passe)
@@ -411,28 +412,16 @@ async def recommander(
     db: Session = Depends(get_db),
     tmdb: ClientTMDB = Depends(client_tmdb),
 ):
-    """Recommande un titre à un utilisateur : notification (+ push) « X te recommande … »."""
-    if id_utilisateur == utilisateur.id_utilisateur:
+    """Recommande un titre à un utilisateur : notification (+ push) « X te recommande … ».
+
+    Route async (elle attend TMDB) : le SQL et le push passent par en_thread.
+    """
+    # lus avant tout commit, qui expirerait l'objet
+    id_auteur, pseudo = utilisateur.id_utilisateur, utilisateur.pseudo
+    if id_utilisateur == id_auteur:
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
                             "On ne se recommande pas un titre à soi-même.")
-    _utilisateur_actif_ou_404(db, id_utilisateur)
-
-    if db.scalar(select(Abonnement.id_suivi).where(
-            Abonnement.id_suiveur == utilisateur.id_utilisateur,
-            Abonnement.id_suivi == id_utilisateur)) is None:
-        raise HTTPException(status.HTTP_403_FORBIDDEN,
-                            "On ne recommande qu'aux personnes que l'on suit.")
-
-    envoyees_aujourdhui = db.scalar(
-        select(func.count()).select_from(Notification).where(
-            Notification.id_utilisateur == id_utilisateur,
-            Notification.id_acteur == utilisateur.id_utilisateur,
-            Notification.type == "recommandation",
-            Notification.date_envoi >= func.current_date()))
-    if envoyees_aujourdhui >= RECOMMANDATIONS_PAR_JOUR:
-        raise HTTPException(
-            status.HTTP_429_TOO_MANY_REQUESTS,
-            "Trop de recommandations envoyées à cette personne aujourd'hui.")
+    await en_thread(_verifier_recommandation, db, id_auteur, id_utilisateur)
 
     if donnees.type == "serie":
         serie = await catalogue_service.obtenir_serie(db, tmdb, donnees.reference_tmdb)
@@ -445,12 +434,35 @@ async def recommander(
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Film inconnu de TMDB.")
         titre, id_serie, id_film = film.titre, None, film.id_film
 
-    notification_service.notifier(
+    await en_thread(
+        notification_service.notifier,
         db, id_utilisateur, "recommandation",
-        f"{utilisateur.pseudo} te recommande {titre}",
-        id_acteur=utilisateur.id_utilisateur, id_serie=id_serie, id_film=id_film,
+        f"{pseudo} te recommande {titre}",
+        id_acteur=id_auteur, id_serie=id_serie, id_film=id_film,
         donnees={"reference_tmdb": str(donnees.reference_tmdb), "cible": donnees.type})
     return {"statut": "recommande"}
+
+
+def _verifier_recommandation(db: Session, id_auteur: int, id_destinataire: int) -> None:
+    """Destinataire actif, suivi par l'auteur, et quota du jour non atteint."""
+    _utilisateur_actif_ou_404(db, id_destinataire)
+
+    if db.scalar(select(Abonnement.id_suivi).where(
+            Abonnement.id_suiveur == id_auteur,
+            Abonnement.id_suivi == id_destinataire)) is None:
+        raise HTTPException(status.HTTP_403_FORBIDDEN,
+                            "On ne recommande qu'aux personnes que l'on suit.")
+
+    envoyees_aujourdhui = db.scalar(
+        select(func.count()).select_from(Notification).where(
+            Notification.id_utilisateur == id_destinataire,
+            Notification.id_acteur == id_auteur,
+            Notification.type == "recommandation",
+            Notification.date_envoi >= func.current_date()))
+    if envoyees_aujourdhui >= RECOMMANDATIONS_PAR_JOUR:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "Trop de recommandations envoyées à cette personne aujourd'hui.")
 
 
 @router.get("/{id_utilisateur}", response_model=ProfilPublic)
