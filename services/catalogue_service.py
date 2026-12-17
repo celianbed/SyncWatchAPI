@@ -1,7 +1,7 @@
 # services/catalogue_service.py — cache catalogue : upsert à la demande depuis TMDB
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -217,17 +217,60 @@ def _liberer_numeros(db: Session, id_saison: int, lignes: list[dict]) -> None:
     db.flush()
 
 
-async def synchroniser_episodes(db: Session, tmdb: ClientTMDB, serie: Serie) -> None:
-    """Upserte toutes les saisons et tous les épisodes d'une série.
+# Une saison dont tous les épisodes sont sortis depuis plus longtemps que ça
+# ne bouge plus guère : la resynchronisation quotidienne ne la relit pas.
+JOURS_SAISON_VIVANTE = 30
 
-    Appelé quand un utilisateur suit la série : c'est le seul cas où le détail
-    des épisodes est nécessaire (tracking du visionnage, notifications).
+
+def _saisons_a_relire(db: Session, id_serie: int, resumes: list[dict]) -> list[dict]:
+    """Parmi les saisons annoncées par TMDB, celles qui peuvent encore changer.
+
+    Relue : une saison inconnue du cache (nouvelle, ou recréée sous un autre id),
+    une saison dont TMDB annonce un autre nombre d'épisodes que le cache, et une
+    saison qui a un épisode sans date ou sorti il y a moins de JOURS_SAISON_VIVANTE
+    jours. Les autres, terminées et complètes, sont laissées telles quelles.
     """
-    detail = await tmdb.get_serie(serie.reference_tmdb)
+    etat = {ref: (nombre, vivante) for ref, nombre, vivante in db.execute(
+        select(Saison.reference_tmdb,
+               func.count(Episode.id_episode),
+               # sans épisode en cache, la jointure donne une date NULL : vivante
+               func.bool_or(or_(
+                   Episode.date_diffusion.is_(None),
+                   Episode.date_diffusion >= func.current_date() - JOURS_SAISON_VIVANTE)))
+        .outerjoin(Episode, Episode.id_saison == Saison.id_saison)
+        .where(Saison.id_serie == id_serie)
+        .group_by(Saison.reference_tmdb))}
+
+    a_relire = []
+    for resume in resumes:
+        connue = etat.get(resume["id"])
+        if (connue is None
+                or resume.get("episode_count") != connue[0]  # absent : on relit
+                or connue[1]):
+            a_relire.append(resume)
+    return a_relire
+
+
+async def synchroniser_episodes(db: Session, tmdb: ClientTMDB, serie: Serie,
+                                detail: dict | None = None,
+                                seulement_vivantes: bool = False) -> None:
+    """Upserte les saisons et les épisodes d'une série.
+
+    Appelé quand un utilisateur suit la série (tout est relu : c'est le seul cas
+    où le détail des épisodes devient nécessaire) et par la resynchronisation
+    quotidienne, qui passe `seulement_vivantes` pour ne relire que les saisons
+    susceptibles d'avoir changé, et `detail`, la fiche TMDB qu'elle a déjà.
+    """
+    if detail is None:
+        detail = await tmdb.get_serie(serie.reference_tmdb)
     if detail is None:
         return
 
-    for resume in detail.get("seasons", []):
+    resumes = detail.get("seasons", [])
+    if seulement_vivantes:
+        resumes = _saisons_a_relire(db, serie.id_serie, resumes)
+
+    for resume in resumes:
         donnees_saison = await tmdb.get_saison(serie.reference_tmdb, resume["season_number"])
         if donnees_saison is None:
             continue

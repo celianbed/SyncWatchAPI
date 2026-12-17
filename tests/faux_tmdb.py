@@ -34,8 +34,8 @@ SERIE_DETAIL = {
         {"id": 10765, "name": "Science-Fiction & Fantastique"},
     ],
     "seasons": [
-        {"id": 101, "season_number": 1},
-        {"id": 201, "season_number": 2},
+        {"id": 101, "season_number": 1, "episode_count": 2},
+        {"id": 201, "season_number": 2, "episode_count": 2},
     ],
 }
 

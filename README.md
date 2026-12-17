@@ -102,7 +102,7 @@ diffusion ne part**. Deux tâches, sur cron-job.org ou équivalent.
 | Tâche | Appel | Fréquence |
 |---|---|---|
 | Maintien en éveil | `GET /health` | toutes les 10 min |
-| Scan des diffusions | `POST /taches/scan-diffusions`, en-tête `X-Cron-Secret` | une fois par jour |
+| Scan des diffusions | `POST /taches/scan-diffusions`, en-tête `X-Cron-Secret` | toutes les 2 h |
 
 Le maintien en éveil n'est pas un confort : le plan gratuit endort le service
 après 15 min d'inactivité et le réveil prend près d'une minute (mesuré à
@@ -111,6 +111,19 @@ après 15 min d'inactivité et le réveil prend près d'une minute (mesuré à
 `SELECT 1`, ce qui garde aussi le compute Neon éveillé et supprime l'attente
 au premier lancement de l'app. Coût : environ 730 h/mois sur les 750 h
 offertes, donc plus de place pour un second service gratuit.
+
+Le scan répond tout de suite `202 {"statut": "lance"}` et tourne ensuite en
+arrière-plan, dans un thread à part : il peut durer plus que les 30 s de
+cron-job.org, et ne doit pas geler l'API. Il ne relit que les saisons encore
+vivantes (épisode récent ou sans date, nombre d'épisodes changé, saison
+nouvelle) : 7 sur 119 en décembre 2026, contre 4 min 30 quand il relisait tout.
+L'API (Render, aux États-Unis d'après la latence mesurée) et Neon (Francfort)
+étant sur deux continents, chaque requête SQL coûte environ 140 ms.
+Son bilan (« Scan des diffusions : N série(s)… ») se lit dans les journaux
+Render ; une erreur part dans Sentry. Plusieurs passages par jour : le scan ne
+notifie que les épisodes datés du jour, donc une date ajoutée par TMDB après
+l'unique passage serait perdue. Il est idempotent, et un appel reçu pendant
+qu'un scan tourne est ignoré.
 
 La valeur de `X-Cron-Secret` est celle de `CRON_SECRET` **dans le tableau de
 bord Render** — elle y est générée, et n'est écrite nulle part dans le dépôt.

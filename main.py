@@ -1,4 +1,5 @@
 # main.py
+import logging
 from contextlib import asynccontextmanager
 
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -14,6 +15,13 @@ from api import (accueil, activite, auth, avis, calendrier, decouverte, films,
 from core.config import SECRET_KEY_PAR_DEFAUT, settings
 from core.limitation import brancher_limitation
 from core.validation import gestionnaire_erreurs_validation
+
+# Sans configuration, Python n'affiche que WARNING et au-delà : le bilan du scan
+# (INFO) n'apparaîtrait jamais dans les journaux Render. INFO pour ce seul
+# module : httpx journalise chaque requête TMDB en INFO.
+logging.basicConfig(level=logging.WARNING,
+                    format="%(levelname)s:     %(name)s - %(message)s")
+logging.getLogger("api.taches").setLevel(logging.INFO)
 
 # Suivi d'erreurs : à initialiser AVANT la création de l'app (sinon inactif).
 # Collecte réduite au strict nécessaire : cf. core/suivi_erreurs.py.

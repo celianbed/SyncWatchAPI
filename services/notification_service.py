@@ -216,13 +216,25 @@ async def resynchroniser_series_suivies(db: Session, tmdb: ClientTMDB) -> int:
             if donnees is None:
                 continue
             serie = catalogue_service.upsert_serie(db, donnees)
-            await catalogue_service.synchroniser_episodes(db, tmdb, serie)
+            # la fiche vient d'être lue : pas de second appel, et seules les
+            # saisons encore vivantes sont relues (119 → une vingtaine en prod)
+            await catalogue_service.synchroniser_episodes(
+                db, tmdb, serie, detail=donnees, seulement_vivantes=True)
         except Exception:
             db.rollback()
             journal.exception("Resynchronisation impossible pour la série TMDB %s",
                               reference_tmdb)
 
     return len(series)
+
+
+async def pipeline_quotidien(db: Session, tmdb: ClientTMDB,
+                             pousseur: Pousseur | None) -> tuple[int, int]:
+    """Resynchronise les séries suivies puis notifie les diffusions du jour.
+    Renvoie (séries resynchronisées, notifications créées)."""
+    series = await resynchroniser_series_suivies(db, tmdb)
+    notifications = scanner_diffusions_du_jour(db, pousseur)
+    return series, notifications
 
 
 def job_quotidien() -> None:

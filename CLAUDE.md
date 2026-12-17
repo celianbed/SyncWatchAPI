@@ -67,8 +67,10 @@ travailler dans le dépôt sans casser la prod.
 
 Elles sont déclenchées par cron-job.org, pas par l'API (voir le README) :
 - `GET /health` toutes les 10 min, pour garder Render et Neon éveillés ;
-- `POST /taches/scan-diffusions` une fois par jour, avec l'en-tête
+- `POST /taches/scan-diffusions` toutes les 2 h, avec l'en-tête
   `X-Cron-Secret` : resynchronisation TMDB, puis notifications de diffusion.
+  Il répond 202 aussitôt et tourne dans un thread (plusieurs minutes) : son
+  bilan est dans les journaux Render, pas dans la réponse.
 
 APScheduler (`NOTIFICATIONS_PLANIFIEES`) reste éteint : il ne resynchronise
 pas TMDB.
