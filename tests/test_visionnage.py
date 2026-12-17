@@ -2,7 +2,7 @@
 import pytest
 from sqlalchemy import select
 
-from models import Episode, Saison
+from models import Episode, Saison, SuivreSerie
 from tests.faux_tmdb import REF_SERIE
 
 
@@ -12,8 +12,9 @@ def _entete(jeton):
 
 @pytest.fixture()
 def serie_suivie(client, jeton, db):
-    """Série suivie (donc saisons + épisodes en cache) ; renvoie les ids utiles."""
-    client.post(f"/series/{REF_SERIE}/suivre", headers=_entete(jeton))
+    """Série suivie en cours (donc saisons + épisodes en cache) ; renvoie les ids utiles."""
+    client.post(f"/series/{REF_SERIE}/suivre", headers=_entete(jeton),
+                json={"statut_suivi": "en_cours"})
     lignes = db.execute(
         select(Episode.id_episode, Saison.id_saison, Saison.num_saison, Episode.num_episode)
         .join(Saison, Episode.id_saison == Saison.id_saison)
@@ -151,3 +152,40 @@ def test_accueil_ignore_les_suivis_inactifs(client, jeton, serie_suivie):
 
 def test_accueil_sans_jeton(client):
     assert client.get("/accueil").status_code == 401
+
+
+def _statut(db):
+    db.expire_all()
+    return db.scalar(select(SuivreSerie.statut_suivi))
+
+
+def _a_voir_plus_tard(client, jeton, serie_suivie):
+    client.patch(f"/series/{REF_SERIE}/suivre", headers=_entete(jeton),
+                 json={"statut_suivi": "a_voir"})
+
+
+def test_accueil_ignore_les_series_a_voir_plus_tard(client, jeton, serie_suivie):
+    _a_voir_plus_tard(client, jeton, serie_suivie)
+    assert client.get("/accueil", headers=_entete(jeton)).json() == []
+
+
+def test_cocher_un_episode_commence_la_serie(client, db, jeton, serie_suivie):
+    _a_voir_plus_tard(client, jeton, serie_suivie)
+    client.post(f"/episodes/{serie_suivie['episodes'][0]}/vu", headers=_entete(jeton))
+    assert _statut(db) == "en_cours"
+    entrees = client.get("/accueil", headers=_entete(jeton)).json()
+    assert [(e["episode"]["num_saison"], e["episode"]["num_episode"]) for e in entrees] == [(1, 2)]
+
+
+def test_cocher_une_saison_commence_la_serie(client, db, jeton, serie_suivie):
+    _a_voir_plus_tard(client, jeton, serie_suivie)
+    client.post(f"/saisons/{serie_suivie['saisons'][0]}/vu", headers=_entete(jeton))
+    assert _statut(db) == "en_cours"
+
+
+def test_cocher_un_episode_ne_touche_pas_un_choix_explicite(client, db, jeton, serie_suivie):
+    for statut in ("terminee", "en_pause", "abandonnee"):
+        client.patch(f"/series/{REF_SERIE}/suivre", headers=_entete(jeton),
+                     json={"statut_suivi": statut})
+        client.post(f"/episodes/{serie_suivie['episodes'][0]}/vu", headers=_entete(jeton))
+        assert _statut(db) == statut

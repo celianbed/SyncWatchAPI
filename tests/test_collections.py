@@ -2,8 +2,8 @@
 import pytest
 from sqlalchemy import event, select
 
-from models import Collection, LikeCollection, Utilisateur
-from services import collection_service
+from models import Collection, LikeCollection, Notification, Utilisateur
+from services import collection_service, notification_service
 from tests.faux_tmdb import REF_FILM, REF_SERIE
 
 
@@ -272,6 +272,89 @@ class TestLikes:
         assert noms == ["Très likée", "Peu likée"]
         # ses propres collections n'y figurent pas
         assert client.get("/collections/populaires", headers=_h(jeton_bob)).json() == []
+
+
+class _Pousseur:
+    def __init__(self):
+        self.envois = []
+
+    def envoyer(self, jetons, titre, corps, donnees=None, badge=None):
+        self.envois.append((corps, donnees))
+        return []
+
+
+@pytest.fixture()
+def pousseur(monkeypatch):
+    """Capture les push des notifications sociales."""
+    faux = _Pousseur()
+    monkeypatch.setattr(notification_service, "pousseur_par_defaut", lambda: faux)
+    return faux
+
+
+class TestLikeNotifie:
+    def test_l_auteur_est_prevenu_et_le_push_ouvre_la_collection(
+            self, client, jeton, bob, en_cache, pousseur):
+        _, jeton_bob = bob
+        id_collection = _publique(client, jeton, nom="Noël")
+        client.post("/appareils", headers=_h(jeton),
+                    json={"jeton_notif": "fcm-auteur", "plateforme": "ios"})
+
+        client.post(f"/collections/{id_collection}/like", headers=_h(jeton_bob))
+
+        notifs = client.get("/notifications", headers=_h(jeton)).json()
+        assert [(n["type"], n["contenu"], n["id_collection"]) for n in notifs] == [
+            ("like_collection", "bob a aimé ta collection « Noël »", id_collection)]
+        corps, donnees = pousseur.envois[0]
+        assert donnees["cible"] == "collection"
+        assert donnees["id_collection"] == str(id_collection)
+        assert donnees["id_notification"] == notifs[0]["id_notification"]
+
+    def test_un_seul_avis_par_personne_et_par_collection(
+            self, client, db, jeton, bob, en_cache, pousseur):
+        _, jeton_bob = bob
+        id_collection = _publique(client, jeton)
+        url = f"/collections/{id_collection}/like"
+        client.post(url, headers=_h(jeton_bob))
+        client.post(url, headers=_h(jeton_bob))        # idempotent
+        client.delete(url, headers=_h(jeton_bob))
+        assert client.post(url, headers=_h(jeton_bob)).status_code == 204  # re-like
+        assert db.scalar(select(LikeCollection)) is not None
+        assert len(db.scalars(select(Notification)).all()) == 1
+
+    def test_supprimer_la_collection_emporte_la_notification(
+            self, client, db, jeton, bob, en_cache, pousseur):
+        _, jeton_bob = bob
+        id_collection = _publique(client, jeton)
+        client.post(f"/collections/{id_collection}/like", headers=_h(jeton_bob))
+        client.delete(f"/collections/{id_collection}", headers=_h(jeton))
+        db.expire_all()
+        assert db.scalar(select(Notification)) is None
+
+
+class TestAimees:
+    def test_mes_collections_aimees_le_dernier_like_d_abord(
+            self, client, jeton, bob, en_cache, pousseur):
+        _, jeton_bob = bob
+        premiere = _publique(client, jeton, nom="Première")
+        seconde = _publique(client, jeton, nom="Seconde")
+        _publique(client, jeton, nom="Pas aimée")
+        client.post(f"/collections/{premiere}/like", headers=_h(jeton_bob))
+        client.post(f"/collections/{seconde}/like", headers=_h(jeton_bob))
+
+        aimees = client.get("/collections/aimees", headers=_h(jeton_bob))
+        assert aimees.status_code == 200
+        assert [c["nom"] for c in aimees.json()] == ["Seconde", "Première"]
+        assert all(c["je_like"] for c in aimees.json())
+        assert client.get("/collections/aimees", headers=_h(jeton)).json() == []
+
+    def test_une_collection_redevenue_privee_disparait(
+            self, client, jeton, bob, en_cache, pousseur):
+        _, jeton_bob = bob
+        id_collection = _publique(client, jeton)
+        client.post(f"/collections/{id_collection}/like", headers=_h(jeton_bob))
+        client.patch(f"/collections/{id_collection}", headers=_h(jeton),
+                     json={"est_publique": False})
+        assert client.get("/collections/aimees", headers=_h(jeton_bob)).json() == []
 
 
 # --- signalement et suppression ----------------------------------------------

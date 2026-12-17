@@ -6,6 +6,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -13,10 +14,10 @@ from api.communs import film_par_reference, serie_par_reference
 from api.dependances import utilisateur_courant
 from core.moderation_texte import contient_propos_interdits
 from db.database import get_db
-from models import Collection, ElementCollection, LikeCollection, Utilisateur
+from models import Collection, ElementCollection, LikeCollection, Notification, Utilisateur
 from schemas.collection import (CollectionCreation, CollectionDetail, CollectionMaj,
                                 CollectionResume, ElementAjout, OrdreElements)
-from services import collection_service
+from services import collection_service, notification_service
 
 router = APIRouter()
 
@@ -123,6 +124,22 @@ def collections_populaires(
         .order_by(func.coalesce(likes.c.nombre, 0).desc(),
                   Collection.date_modification.desc())
         .limit(limite)))
+    return collection_service.resumer(db, collections, utilisateur.id_utilisateur)
+
+
+@router.get("/collections/aimees", response_model=list[CollectionResume])
+def collections_aimees(
+    utilisateur: Utilisateur = Depends(utilisateur_courant),
+    db: Session = Depends(get_db),
+):
+    """Les collections que j'aime, le dernier like d'abord. Une collection
+    redevenue privée, ou dont l'auteur est bloqué, n'y figure plus."""
+    collections = list(db.scalars(
+        select(Collection)
+        .join(LikeCollection, LikeCollection.id_collection == Collection.id_collection)
+        .where(LikeCollection.id_utilisateur == utilisateur.id_utilisateur,
+               collection_service.visibles_pour(db, utilisateur.id_utilisateur))
+        .order_by(LikeCollection.date_like.desc(), Collection.id_collection.desc())))
     return collection_service.resumer(db, collections, utilisateur.id_utilisateur)
 
 
@@ -271,15 +288,36 @@ def liker(
     utilisateur: Utilisateur = Depends(utilisateur_courant),
     db: Session = Depends(get_db),
 ):
-    """Idempotent : liker deux fois ne compte qu'une fois."""
+    """Idempotent : liker deux fois ne compte qu'une fois.
+
+    L'auteur est prévenu du premier like de chaque personne seulement : retirer
+    puis remettre son like ne le notifie pas une seconde fois.
+    """
     collection = _visible(db, id_collection, utilisateur)
     if collection.id_utilisateur == utilisateur.id_utilisateur:
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
                             "On ne like pas sa propre collection.")
-    cle = {"id_utilisateur": utilisateur.id_utilisateur, "id_collection": id_collection}
-    if db.get(LikeCollection, cle) is None:
-        db.add(LikeCollection(**cle))
+    # une seule requête, et deux likes simultanés (double tap) ne se heurtent
+    # plus sur la clé primaire : le second ne fait rien
+    nouveau = db.scalar(insert(LikeCollection).values(
+        id_utilisateur=utilisateur.id_utilisateur, id_collection=id_collection)
+        .on_conflict_do_nothing().returning(LikeCollection.id_collection))
+    if nouveau is None:
+        return
+    deja_notifie = db.scalar(select(Notification.id_notification).where(
+        Notification.type == "like_collection",
+        Notification.id_collection == id_collection,
+        Notification.id_acteur == utilisateur.id_utilisateur).limit(1))
+    if deja_notifie is not None:
         db.commit()
+        return
+    # notifier valide le like avec la notification : un seul commit
+    notification_service.notifier(
+        db, collection.id_utilisateur, "like_collection",
+        f"{utilisateur.pseudo} a aimé ta collection « {collection.nom} »",
+        id_acteur=utilisateur.id_utilisateur, id_collection=id_collection,
+        donnees={"cible": "collection", "id_collection": str(id_collection),
+                 "id_acteur": str(utilisateur.id_utilisateur)})
 
 
 @router.delete("/collections/{id_collection}/like", status_code=status.HTTP_204_NO_CONTENT)

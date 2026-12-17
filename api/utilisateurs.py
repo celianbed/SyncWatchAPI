@@ -231,8 +231,17 @@ def abonner(
     if db.get(Abonnement, cle) is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Déjà abonné.")
     db.add(Abonnement(**cle))
-    db.commit()
-    # notif sociale : prévenir la personne suivie (+ push si elle a un appareil)
+    # Une seule notification par abonné : sans ce garde-fou, s'abonner et se
+    # désabonner en boucle envoyait un push à chaque tour à la personne suivie.
+    deja_notifie = db.scalar(select(Notification.id_notification).where(
+        Notification.type == "abonnement",
+        Notification.id_utilisateur == id_utilisateur,
+        Notification.id_acteur == utilisateur.id_utilisateur).limit(1))
+    if deja_notifie is not None:
+        db.commit()
+        return {"statut": "abonne"}
+    # notif sociale : prévenir la personne suivie (+ push si elle a un appareil) ;
+    # notifier valide l'abonnement avec la notification
     notification_service.notifier(
         db, id_utilisateur, "abonnement",
         f"{utilisateur.pseudo} a commencé à te suivre",

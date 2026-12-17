@@ -1,7 +1,7 @@
 # tests/test_social.py
 from sqlalchemy import select
 
-from models import Utilisateur
+from models import Notification, Utilisateur
 from tests.faux_tmdb import REF_FILM, REF_SERIE
 
 
@@ -331,3 +331,20 @@ def test_films_vus_masques_par_un_blocage(client, db, jeton, inscrire):
 
     assert client.get(f"/utilisateurs/{id_bob}/films-vus",
                       headers=_h(jeton)).status_code == 404
+
+
+def test_s_abonner_en_boucle_ne_notifie_qu_une_fois(client, db, jeton, inscrire):
+    """S'abonner et se désabonner en boucle envoyait un push à chaque tour."""
+    inscrire(pseudo="bob", adresse_mail="bob@example.com")
+    id_bob = _id(db, "bob")
+    for _ in range(3):
+        assert client.post(f"/utilisateurs/{id_bob}/abonner",
+                           headers=_h(jeton)).status_code == 201
+        client.delete(f"/utilisateurs/{id_bob}/abonner", headers=_h(jeton))
+    client.post(f"/utilisateurs/{id_bob}/abonner", headers=_h(jeton))
+
+    notifs = db.scalars(select(Notification).where(
+        Notification.id_utilisateur == id_bob)).all()
+    assert [n.type for n in notifs] == ["abonnement"]
+    profil = client.get(f"/utilisateurs/{id_bob}", headers=_h(jeton)).json()
+    assert profil["est_abonne"] is True

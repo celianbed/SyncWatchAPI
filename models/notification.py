@@ -41,6 +41,9 @@ class Notification(Base):
     # acteur d'une notif sociale (qui te suit / te recommande) — null sinon
     id_acteur: Mapped[int | None] = mapped_column(
         ForeignKey("utilisateur.id_utilisateur", ondelete="CASCADE"))
+    # collection aimée (like_collection) : celle qu'ouvre le tap
+    id_collection: Mapped[int | None] = mapped_column(
+        ForeignKey("collection.id_collection", ondelete="CASCADE"))
     type: Mapped[str] = mapped_column(String(30))
     contenu: Mapped[str] = mapped_column(String(255))
     date_envoi: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -50,11 +53,11 @@ class Notification(Base):
         # au plus une cible (zéro = notification système)
         CheckConstraint(
             "(id_episode IS NOT NULL)::int + (id_serie IS NOT NULL)::int "
-            "+ (id_film IS NOT NULL)::int <= 1",
+            "+ (id_film IS NOT NULL)::int + (id_collection IS NOT NULL)::int <= 1",
             name="chk_notif_cible"),
         CheckConstraint(
             "type IN ('nouvel_episode','nouvelle_saison','sortie_film','systeme',"
-            "'rappel','abonnement','recommandation')",
+            "'rappel','abonnement','recommandation','like_collection')",
             name="chk_type_notif"),
         Index("idx_notif_user", "id_utilisateur", "lue"),
     )

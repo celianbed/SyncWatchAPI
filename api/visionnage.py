@@ -9,6 +9,7 @@ from api.dependances import utilisateur_courant
 from db.database import get_db
 from models import Episode, Saison, Utilisateur, VisionnerEpisode
 from schemas.visionnage import EpisodeVu, SaisonNonVue, SaisonVue
+from services import visionnage_service
 
 router = APIRouter()
 
@@ -29,6 +30,10 @@ def marquer_episode_vu(
         index_elements=["id_utilisateur", "id_episode"],
         set_={"nombre_revisionnage": VisionnerEpisode.nombre_revisionnage + 1,
               "date_visionnage": func.now()}))
+    visionnage_service.passer_en_cours(
+        db, utilisateur.id_utilisateur,
+        select(Saison.id_serie).join(Episode, Episode.id_saison == Saison.id_saison)
+        .where(Episode.id_episode == id_episode).scalar_subquery())
     db.commit()
     return db.get(VisionnerEpisode, {"id_utilisateur": utilisateur.id_utilisateur,
                                      "id_episode": id_episode})
@@ -62,6 +67,10 @@ def marquer_saison_vue(
                         Episode.date_diffusion <= func.current_date()))
     resultat = db.execute(insert(VisionnerEpisode).from_select(
         ["id_utilisateur", "id_episode"], diffusees).on_conflict_do_nothing())
+    if resultat.rowcount:
+        visionnage_service.passer_en_cours(
+            db, utilisateur.id_utilisateur,
+            select(Saison.id_serie).where(Saison.id_saison == id_saison).scalar_subquery())
     db.commit()
     return SaisonVue(episodes_marques=resultat.rowcount)
 

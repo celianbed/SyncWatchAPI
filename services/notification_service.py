@@ -124,14 +124,18 @@ def _purger_jetons(db: Session, jetons: list[str]) -> None:
     journal.info("Push : %d jeton(s) périmé(s) retiré(s)", len(jetons))
 
 
-def _pousser(db: Session, pousseur: Pousseur, id_utilisateur: int, contenu: str,
-             donnees: dict) -> None:
-    """Push vers les appareils de l'utilisateur, une fois sa notification en base.
+def _pousser(db: Session, pousseur: Pousseur, id_utilisateur: int,
+             id_notification: int, contenu: str, donnees: dict) -> None:
+    """Push vers les appareils du destinataire, une fois sa notification en base.
+
+    Le push porte `id_notification` : l'app la marque lue quand on le touche,
+    sinon la pastille comptait encore une notification déjà ouverte.
 
     Une panne FCM est journalisée (donc envoyée à Sentry) sans remonter : la
     notification existe déjà, elle ne sera ni perdue ni renvoyée, et les autres
     destinataires d'un lot sont quand même servis.
     """
+    donnees = {**donnees, "id_notification": id_notification}
     jetons = db.scalars(select(Appareil.jeton_notif).where(
         Appareil.id_utilisateur == id_utilisateur)).all()
     if not jetons:
@@ -152,6 +156,7 @@ def _pousser(db: Session, pousseur: Pousseur, id_utilisateur: int, contenu: str,
 def notifier(db: Session, id_destinataire: int, type_: str, contenu: str, *,
              pousseur: Pousseur | None = None, id_acteur: int | None = None,
              id_serie: int | None = None, id_film: int | None = None,
+             id_collection: int | None = None,
              donnees: dict | None = None) -> Notification:
     """Crée une notification en base + push vers les appareils du destinataire.
 
@@ -161,12 +166,13 @@ def notifier(db: Session, id_destinataire: int, type_: str, contenu: str, *,
     """
     notif = Notification(id_utilisateur=id_destinataire, type=type_,
                          contenu=contenu[:255], id_acteur=id_acteur,
-                         id_serie=id_serie, id_film=id_film)
+                         id_serie=id_serie, id_film=id_film,
+                         id_collection=id_collection)
     db.add(notif)
     db.commit()
     db.refresh(notif)
-    _pousser(db, pousseur or pousseur_par_defaut(), id_destinataire, contenu[:255],
-             donnees or {})
+    _pousser(db, pousseur or pousseur_par_defaut(), id_destinataire,
+             notif.id_notification, notif.contenu, donnees or {})
     return notif
 
 
@@ -224,9 +230,12 @@ def scanner_diffusions(db: Session, pousseur: Pousseur | None = None) -> int:
         if ligne.titre_episode:
             contenu += f" – {ligne.titre_episode}"
         contenu = contenu[:255]
-        db.add(Notification(id_utilisateur=ligne.id_utilisateur,
-                            id_episode=ligne.id_episode,
-                            type="nouvel_episode", contenu=contenu))
+        notif = Notification(id_utilisateur=ligne.id_utilisateur,
+                             id_episode=ligne.id_episode,
+                             type="nouvel_episode", contenu=contenu)
+        db.add(notif)
+        db.flush()  # l'id, lu avant le commit : après, il coûterait une requête
+        id_notification = notif.id_notification
 
         # « terminée » vient de cesser d'être vrai : on repasse la série en cours,
         # sinon elle ne remonterait pas dans « À regarder ce soir » et la
@@ -244,7 +253,7 @@ def scanner_diffusions(db: Session, pousseur: Pousseur | None = None) -> int:
 
         if pousseur is not None:
             # data : ouvre la fiche série au tap sur la notif
-            _pousser(db, pousseur, ligne.id_utilisateur, contenu,
+            _pousser(db, pousseur, ligne.id_utilisateur, id_notification, contenu,
                      {"reference_tmdb": ligne.reference_tmdb, "cible": "serie"})
 
     return creees

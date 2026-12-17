@@ -1,6 +1,6 @@
 # api/notifications.py — appareils (jetons FCM) et notifications
 from fastapi import APIRouter, Depends, Query, status
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -140,3 +140,24 @@ def marquer_lue(
     db.commit()
     db.refresh(notification)
     return _publier(notification, _cibles(db, [notification]))
+
+
+@router.post("/notifications/lues", status_code=status.HTTP_204_NO_CONTENT)
+def tout_marquer_lu(
+    jusqua: int | None = Query(None, ge=1),
+    utilisateur: Utilisateur = Depends(utilisateur_courant),
+    db: Session = Depends(get_db),
+):
+    """« Tout marquer lu » en une requête : l'app envoyait un PATCH par
+    notification, soit autant d'allers-retours que de non lues.
+
+    `jusqua` : la plus récente notification affichée. Une notification arrivée
+    depuis reste non lue : personne ne l'a vue.
+    """
+    requete = update(Notification).where(
+        Notification.id_utilisateur == utilisateur.id_utilisateur,
+        Notification.lue.is_(False))
+    if jusqua is not None:
+        requete = requete.where(Notification.id_notification <= jusqua)
+    db.execute(requete.values(lue=True))
+    db.commit()

@@ -87,12 +87,14 @@ def test_scan_cree_notification_et_pousse(client, jeton, db, diffusion_d_hier):
     assert jetons == ["fcm-jeton-1"]
     assert "Les Chroniques" in corps and "S02E02" in corps
     # payload de navigation : ouvre la fiche série au tap
-    assert donnees == {"reference_tmdb": REF_SERIE, "cible": "serie"}
     assert badge == 1  # pastille iOS = notifications non lues
 
     notifications = client.get("/notifications", headers=_entete(jeton)).json()
     assert len(notifications) == 1
     assert notifications[0]["type"] == "nouvel_episode"
+    # au tap, l'app ouvre la fiche et marque lue la notification du push
+    assert donnees == {"reference_tmdb": REF_SERIE, "cible": "serie",
+                       "id_notification": notifications[0]["id_notification"]}
     assert notifications[0]["lue"] is False
     assert notifications[0]["id_episode"] == diffusion_d_hier.id_episode
 
@@ -398,3 +400,39 @@ def test_une_panne_fcm_ne_fait_pas_echouer_un_abonnement(client, jeton, inscrire
 
     assert reponse.status_code < 300
     assert len(client.get("/notifications", headers=_entete(jeton_bob)).json()) == 1
+
+
+def test_tout_marquer_lu_en_une_requete(client, jeton, db, inscrire):
+    moi = client.get("/utilisateurs/moi", headers=_entete(jeton)).json()["id_utilisateur"]
+    inscrire(adresse_mail="autre@example.com", pseudo="autre")
+    autre = db.scalar(select(Utilisateur.id_utilisateur).where(Utilisateur.pseudo == "autre"))
+    for destinataire in (moi, moi, autre):
+        db.add(Notification(id_utilisateur=destinataire, type="systeme", contenu="x"))
+    db.commit()
+
+    assert client.post("/notifications/lues", headers=_entete(jeton)).status_code == 204
+    assert client.get("/notifications/nombre-non-lues",
+                      headers=_entete(jeton)).json() == {"nombre": 0}
+    # celles des autres ne bougent pas
+    db.expire_all()
+    assert db.scalar(select(func.count()).select_from(Notification).where(
+        Notification.id_utilisateur == autre, Notification.lue.is_(False))) == 1
+
+
+def test_tout_marquer_lu_demande_une_authentification(client):
+    assert client.post("/notifications/lues").status_code == 401
+
+
+def test_tout_marquer_lu_epargne_les_notifications_arrivees_depuis(client, jeton, db):
+    moi = client.get("/utilisateurs/moi", headers=_entete(jeton)).json()["id_utilisateur"]
+    vue = Notification(id_utilisateur=moi, type="systeme", contenu="affichée")
+    db.add(vue)
+    db.commit()
+    db.add(Notification(id_utilisateur=moi, type="systeme", contenu="arrivée depuis"))
+    db.commit()
+
+    client.post("/notifications/lues", params={"jusqua": vue.id_notification},
+                headers=_entete(jeton))
+    non_lues = client.get("/notifications", params={"lue": False},
+                          headers=_entete(jeton)).json()
+    assert [n["contenu"] for n in non_lues] == ["arrivée depuis"]
