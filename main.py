@@ -91,8 +91,23 @@ def racine():
 
 
 @app.get("/health", tags=["sante"])
-def health(db: Session = Depends(get_db)):
-    """Vérifie que l'API répond et que la base de données est joignable."""
+async def health():
+    """L'API répond. Ne touche pas la base, et c'est voulu.
+
+    Render l'appelle toutes les quelques secondes (contrôle de santé) et
+    cron-job.org toutes les 10 min (maintien en éveil). Avec un `SELECT 1`,
+    Neon ne se mettait jamais en veille et consommait son quota de calcul
+    gratuit (100 CU-h/mois) en continu. Pour vérifier la base : /health/base.
+    """
+    return {"statut": "ok"}
+
+
+@app.get("/health/base", tags=["sante"])
+def health_base(db: Session = Depends(get_db)):
+    """Vérifie que la base répond, pour un diagnostic à la main.
+
+    Ni contrôle de santé Render ni cron dessus : chaque appel réveille Neon.
+    """
     db.execute(text("SELECT 1"))
     return {"statut": "ok", "base_de_donnees": "accessible"}
 

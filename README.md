@@ -106,10 +106,16 @@ diffusion ne part**. Deux tâches, sur cron-job.org ou équivalent.
 Le maintien en éveil n'est pas un confort : le plan gratuit endort le service
 après 15 min d'inactivité et le réveil prend près d'une minute (mesuré à
 56,7 s), au-delà du délai maximal de cron-job.org — la tâche de scan
-échouerait donc systématiquement. Effet de bord bienvenu : `/health` fait un
-`SELECT 1`, ce qui garde aussi le compute Neon éveillé et supprime l'attente
-au premier lancement de l'app. Coût : environ 730 h/mois sur les 750 h
+échouerait donc systématiquement. Coût : environ 730 h/mois sur les 750 h
 offertes, donc plus de place pour un second service gratuit.
+
+`/health` ne touche **pas** la base, exprès : Render l'appelle aussi toutes
+les quelques secondes (contrôle de santé). Avec un `SELECT 1`, Neon ne se
+mettait jamais en veille et consommait son quota de calcul gratuit
+(100 CU-h/mois) en continu. Neon dort donc quand personne n'utilise l'app ;
+la première requête après une pause attend son réveil (de l'ordre de la
+seconde). Pour vérifier la base à la main : `GET /health/base` (ni contrôle
+de santé ni cron dessus, chaque appel réveille Neon).
 
 Le scan répond tout de suite `202 {"statut": "lance"}` et tourne ensuite en
 arrière-plan, dans un thread à part : il peut durer plus que les 30 s de
