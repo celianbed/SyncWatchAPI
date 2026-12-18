@@ -66,7 +66,10 @@ travailler dans le dépôt sans casser la prod.
 ## Tâches planifiées
 
 Elles sont déclenchées par cron-job.org, pas par l'API (voir le README) :
-- `GET /health` toutes les 10 min, pour garder Render et Neon éveillés ;
+- `GET /health` toutes les 10 min, pour garder Render éveillé. La route ne
+  touche **pas** la base, exprès : Render l'appelle aussi toutes les quelques
+  secondes, et Neon ne dormirait jamais (quota de calcul gratuit). Ne pas y
+  remettre de SQL ; la base se vérifie à la main avec `GET /health/base` ;
 - `POST /taches/scan-diffusions` toutes les 2 h, avec l'en-tête
   `X-Cron-Secret` : resynchronisation TMDB, puis notifications de diffusion.
   Il répond 202 aussitôt et tourne dans un thread (plusieurs minutes) : son
