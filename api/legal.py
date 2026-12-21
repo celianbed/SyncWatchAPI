@@ -16,7 +16,7 @@ MAJ = "5 septembre 2026"
 
 # Un champ d'identité oublié doit crever les yeux sur la page plutôt que de laisser
 # un blanc : une mention légale incomplète est un manquement, pas un détail.
-MANQUANT = "— à compléter —"
+MANQUANT = "(à compléter)"
 
 
 def _identite() -> dict[str, str]:

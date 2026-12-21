@@ -41,7 +41,7 @@ def test_identite_manquante_bien_visible(client, chemin, monkeypatch):
     # une identité oubliée doit sauter aux yeux sur la page, pas laisser un blanc
     for champ in ("EDITEUR_NOM", "EDITEUR_ADRESSE", "EDITEUR_SIRET", "CONTACT_EMAIL"):
         monkeypatch.setattr(settings, champ, "")
-    assert "— à compléter —" in client.get(chemin).text
+    assert "(à compléter)" in client.get(chemin).text
 
 
 def test_attribution_tmdb(client):
