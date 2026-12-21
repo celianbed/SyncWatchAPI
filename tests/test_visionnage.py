@@ -2,7 +2,7 @@
 import pytest
 from sqlalchemy import select
 
-from models import Episode, Saison, SuivreSerie
+from models import Episode, Saison, SuivreSerie, VisionnerEpisode
 from tests.faux_tmdb import REF_SERIE
 
 
@@ -189,3 +189,81 @@ def test_cocher_un_episode_ne_touche_pas_un_choix_explicite(client, db, jeton, s
                      json={"statut_suivi": statut})
         client.post(f"/episodes/{serie_suivie['episodes'][0]}/vu", headers=_entete(jeton))
         assert _statut(db) == statut
+
+
+# --- « J'en suis là » ---
+
+def _jusqu_ici(client, jeton, id_episode):
+    return client.post(f"/episodes/{id_episode}/vu-jusqu-ici", headers=_entete(jeton))
+
+
+def _vus(db):
+    return set(db.scalars(select(VisionnerEpisode.id_episode)))
+
+
+def test_jusqu_ici_marque_les_saisons_precedentes(client, db, jeton, serie_suivie):
+    s1e1, s1e2, s2e1, _ = serie_suivie["episodes"]
+    reponse = _jusqu_ici(client, jeton, s2e1)
+    assert reponse.status_code == 200
+    assert reponse.json()["episodes_marques"] == 3
+    assert _vus(db) == {s1e1, s1e2, s2e1}
+
+
+def test_jusqu_ici_ne_marque_rien_apres(client, db, jeton, serie_suivie):
+    # S1E2 a un numéro plus grand que S2E1 : comparer les seuls numéros
+    # d'épisode, sans la saison, se tromperait
+    s1e1, *_ = serie_suivie["episodes"]
+    _jusqu_ici(client, jeton, s1e1)
+    assert _vus(db) == {s1e1}
+
+
+def test_jusqu_ici_garde_les_revisionnages(client, db, jeton, serie_suivie):
+    s1e1, s1e2, *_ = serie_suivie["episodes"]
+    for _ in range(2):
+        client.post(f"/episodes/{s1e1}/vu", headers=_entete(jeton))
+
+    assert _jusqu_ici(client, jeton, s1e2).json()["episodes_marques"] == 1
+    assert _jusqu_ici(client, jeton, s1e2).json()["episodes_marques"] == 0
+    db.expire_all()
+    assert db.scalar(select(VisionnerEpisode.nombre_revisionnage)
+                     .where(VisionnerEpisode.id_episode == s1e1)) == 1
+
+
+def test_jusqu_ici_saute_les_episodes_non_diffuses(client, db, jeton, serie_suivie):
+    *diffuses, s2e2 = serie_suivie["episodes"]
+    _jusqu_ici(client, jeton, s2e2)  # S2E2 n'a pas de date
+    assert _vus(db) == set(diffuses)
+
+
+def test_jusqu_ici_laisse_les_hors_serie_a_part(client, db, jeton, serie_suivie):
+    s1e1, s1e2, *_ = serie_suivie["episodes"]
+    modele = db.get(Episode, s1e1)
+    id_serie = db.get(Saison, modele.id_saison).id_serie
+    hors_serie = Saison(id_serie=id_serie, num_saison=0, reference_tmdb=901)
+    db.add(hors_serie)
+    db.flush()
+    bonus = Episode(id_saison=hors_serie.id_saison, num_episode=1, reference_tmdb=9001,
+                    date_diffusion=modele.date_diffusion)
+    db.add(bonus)
+    db.commit()
+    id_bonus = bonus.id_episode
+
+    _jusqu_ici(client, jeton, s1e2)
+    assert _vus(db) == {s1e1, s1e2}
+    _jusqu_ici(client, jeton, id_bonus)
+    assert _vus(db) == {s1e1, s1e2, id_bonus}
+
+
+def test_jusqu_ici_commence_la_serie(client, db, jeton, serie_suivie):
+    _a_voir_plus_tard(client, jeton, serie_suivie)
+    _jusqu_ici(client, jeton, serie_suivie["episodes"][0])
+    assert _statut(db) == "en_cours"
+
+
+def test_jusqu_ici_episode_inconnu(client, jeton):
+    assert _jusqu_ici(client, jeton, 999999).status_code == 404
+
+
+def test_jusqu_ici_demande_une_authentification(client, serie_suivie):
+    assert client.post(
+        f"/episodes/{serie_suivie['episodes'][0]}/vu-jusqu-ici").status_code == 401

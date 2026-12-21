@@ -1,6 +1,6 @@
 # api/visionnage.py — marquage vu/non-vu des épisodes et saisons
-from fastapi import APIRouter, Depends, status
-from sqlalchemy import delete, func, literal, select
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import delete, func, literal, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -50,6 +50,43 @@ def retirer_episode_vu(
                     "Épisode non marqué comme vu.")
     db.delete(vu)
     db.commit()
+
+
+@router.post("/episodes/{id_episode}/vu-jusqu-ici", response_model=SaisonVue)
+def marquer_vu_jusqu_ici(
+    id_episode: int,
+    utilisateur: Utilisateur = Depends(utilisateur_courant),
+    db: Session = Depends(get_db),
+):
+    """« J'en suis là » : marque vus cet épisode et tous ceux d'avant, saisons
+    précédentes comprises. Sans cette route, commencer SyncWatch au milieu d'une
+    série demandait de cocher chaque épisode.
+
+    Les épisodes déjà vus gardent leur date et leur compteur. Les hors-série
+    (saison 0) ne sont pas « avant » la saison 1 : ils restent à part.
+    """
+    cible = db.execute(
+        select(Saison.id_serie, Saison.num_saison, Episode.num_episode)
+        .join(Episode, Episode.id_saison == Saison.id_saison)
+        .where(Episode.id_episode == id_episode)).one_or_none()
+    if cible is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Épisode introuvable.")
+
+    jusqu_ici = (
+        select(literal(utilisateur.id_utilisateur), Episode.id_episode)
+        .join(Saison, Episode.id_saison == Saison.id_saison)
+        .where(Saison.id_serie == cible.id_serie,
+               Saison.num_saison > 0 if cible.num_saison > 0 else Saison.num_saison == 0,
+               tuple_(Saison.num_saison, Episode.num_episode)
+               <= (cible.num_saison, cible.num_episode),
+               Episode.date_diffusion.is_not(None),
+               Episode.date_diffusion <= func.current_date()))
+    resultat = db.execute(insert(VisionnerEpisode).from_select(
+        ["id_utilisateur", "id_episode"], jusqu_ici).on_conflict_do_nothing())
+    if resultat.rowcount:
+        visionnage_service.passer_en_cours(db, utilisateur.id_utilisateur, cible.id_serie)
+    db.commit()
+    return SaisonVue(episodes_marques=resultat.rowcount)
 
 
 @router.post("/saisons/{id_saison}/vu", response_model=SaisonVue)
