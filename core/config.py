@@ -89,7 +89,7 @@ class Settings(BaseSettings):
     EDITEUR_NOM: str = ""
     EDITEUR_ADRESSE: str = ""
     EDITEUR_SIRET: str = ""
-    CONTACT_EMAIL: str = ""
+    CONTACT_EMAIL: str = ""  # reçoit aussi les alertes de signalement
     # Hébergeurs, à compléter avec leur région : elle détermine si des données
     # sortent de l'Union européenne, ce que la politique doit annoncer.
     HEBERGEUR: str = "Render Services, Inc."

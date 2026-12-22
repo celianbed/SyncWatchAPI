@@ -2,6 +2,7 @@
 # de l'App Store dès qu'une app laisse publier du texte visible par d'autres.
 from sqlalchemy import select
 
+from core.config import settings
 from models import Abonnement, Blocage, Utilisateur
 from tests.faux_tmdb import REF_SERIE
 
@@ -245,3 +246,34 @@ def test_signaler_deux_fois_la_meme_cible_est_refuse(client, db, jeton, inscrire
     second = client.post("/signalements", headers=_h(jeton),
                          json={"id_vise": id_bob, "motif": "spam"})
     assert second.status_code == 409
+
+
+def test_l_alerte_de_signalement_arrive_a_l_adresse_de_contact(
+        client, db, jeton, inscrire, envoyeur, monkeypatch):
+    """Elle partait vers MAIL_EXPEDITEUR : une fois celui-ci passé à no-reply@,
+    plus personne ne la lisait, et l'éditeur ignorait les signalements."""
+    monkeypatch.setattr(settings, "CONTACT_EMAIL", "contact@example.com")
+    monkeypatch.setattr(settings, "MAIL_EXPEDITEUR",
+                        "SyncWatch <no-reply@example.com>")
+    inscrire(pseudo="bob", adresse_mail="bob@example.com")
+    envoyeur.messages.clear()  # le mail de vérification de bob
+
+    client.post("/signalements", headers=_h(jeton),
+                json={"id_vise": _id(db, "bob"), "motif": "spam"})
+
+    assert [m[0] for m in envoyeur.messages] == ["contact@example.com"]
+
+
+def test_sans_contact_l_alerte_part_a_l_expediteur_sans_son_nom(
+        client, db, jeton, inscrire, envoyeur, monkeypatch):
+    """Repli : l'adresse seule. Brevo refuse « Nom <adresse> » en destinataire."""
+    monkeypatch.setattr(settings, "CONTACT_EMAIL", "")
+    monkeypatch.setattr(settings, "MAIL_EXPEDITEUR",
+                        "SyncWatch <no-reply@example.com>")
+    inscrire(pseudo="bob", adresse_mail="bob@example.com")
+    envoyeur.messages.clear()
+
+    client.post("/signalements", headers=_h(jeton),
+                json={"id_vise": _id(db, "bob"), "motif": "spam"})
+
+    assert [m[0] for m in envoyeur.messages] == ["no-reply@example.com"]

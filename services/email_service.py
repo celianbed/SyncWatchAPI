@@ -169,7 +169,11 @@ def envoyer_alerte_signalement(
     Texte brut et sans lien : ce mail ne s'adresse pas à un utilisateur mais à
     l'exploitant, qui tranchera depuis la base. La directive 1.2 de l'App Store
     demande une réponse « en temps voulu » — encore faut-il être au courant.
+
+    Il part à l'adresse de contact, lue par quelqu'un, et non à l'expéditeur, qui
+    peut être un « no-reply@ ». Adresse seule : Brevo refuse « Nom <adresse> ».
     """
+    _, destinataire = parseaddr(settings.CONTACT_EMAIL or settings.MAIL_EXPEDITEUR)
     cible = (f"avis #{id_avis}" if id_avis is not None
              else f"collection #{id_collection}" if id_collection is not None
              else f"utilisateur #{id_vise}")
@@ -181,7 +185,7 @@ def envoyer_alerte_signalement(
         f"Précision : {precision or '—'}\n"
     )
     try:
-        envoyeur.envoyer(settings.MAIL_EXPEDITEUR,
+        envoyeur.envoyer(destinataire,
                          f"[SyncWatch] Signalement {motif} — {cible}",
                          corps, f"<pre>{html.escape(corps)}</pre>")
     except Exception:  # noqa: BLE001 — journalisé, jamais propagé
