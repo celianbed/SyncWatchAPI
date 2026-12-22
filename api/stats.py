@@ -2,7 +2,7 @@
 from datetime import date
 from typing import Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, literal, select, union_all
 from sqlalchemy.orm import Session
 
@@ -11,7 +11,7 @@ from db.database import get_db
 from models import (Episode, Film, SuivreSerie, Utilisateur,
                         VisionnerEpisode, VisionnerFilm)
 from schemas.stats import (PeriodeFiltre, PeriodeStats, StatsDetail,
-                           StatsGlobales, TypeFiltre)
+                           StatsGlobales, TitreRegarde, TypeFiltre)
 from services import stats_service
 
 router = APIRouter()
@@ -114,3 +114,20 @@ def stats_detail(
     de l'app jusqu'à la 1.3 les utilisent.
     """
     return stats_service.detail(db, utilisateur.id_utilisateur, periode, type)
+
+
+@router.get("/titres", response_model=list[TitreRegarde])
+def stats_titres(
+    periode: PeriodeFiltre = "30j",
+    type: TypeFiltre = "tout",
+    id_genre: int | None = None,
+    id_acteur: int | None = None,
+    utilisateur: Utilisateur = Depends(utilisateur_courant),
+    db: Session = Depends(get_db),
+):
+    """Les titres vus derrière un genre ou un acteur touché dans l'écran Stats."""
+    if (id_genre is None) == (id_acteur is None):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            "Un filtre exactement : id_genre ou id_acteur.")
+    return stats_service.titres(db, utilisateur.id_utilisateur, periode, type,
+                                id_genre, id_acteur)

@@ -321,3 +321,42 @@ def test_nombre_de_requetes_constant(h, detail, db):
         h.vu(h.serie(f"S{i}", episodes=3, genres=[f"G{i}"]), 1, 2, 3, le=il_y_a(i))
         h.film_vu(h.film(f"F{i}"), le=il_y_a(i))
     assert compter() == vide <= 7  # l'utilisateur, puis six pour l'écran
+
+
+class TestTitresDUnGenreOuDUnActeur:
+    """Ce qu'on ouvre en touchant un genre ou un acteur doit coller au chiffre affiché."""
+
+    def test_un_genre(self, client_connecte, detail, h):
+        h.vu(h.serie("Dallas", genres=["Drame"], episodes=2), 1, 2)
+        h.vu(h.serie("Friends", genres=["Comédie"]), 1)
+        h.film_vu(h.film("Heat", genres=["Drame"]))
+        drame = next(g for g in detail()["genres"] if g["libelle"] == "Drame")
+        r = client_connecte.get("/stats/titres", params={"id_genre": drame["id_genre"]})
+        assert [(t["type"], t["titre"]) for t in r.json()] == [("film", "Heat"), ("serie", "Dallas")]
+        assert sum(t["minutes"] for t in r.json()) == drame["minutes"]
+
+    def test_un_acteur_et_les_memes_filtres(self, client_connecte, detail, db, h):
+        ancienne, recente = h.serie("Ancienne"), h.serie("Récente")
+        film = h.film("Film")
+        db.add(Acteur(id_acteur=7, nom="Alba"))
+        db.flush()
+        db.add_all([CastingSerie(id_serie=s.id_serie, id_acteur=7, ordre=0)
+                    for s in (ancienne, recente)]
+                   + [CastingFilm(id_film=film.id_film, id_acteur=7, ordre=0)])
+        db.flush()
+        h.vu(ancienne, 1, le=AUJOURDHUI - timedelta(days=200))
+        h.vu(recente, 1)
+        h.film_vu(film)
+
+        def titres(**filtres):
+            r = client_connecte.get("/stats/titres", params={"id_acteur": 7, **filtres})
+            return {t["titre"] for t in r.json()}
+
+        assert titres() == {"Récente", "Film"}
+        assert len(titres()) == detail()["acteurs"][0]["titres"]
+        assert titres(periode="tout") == {"Ancienne", "Récente", "Film"}
+        assert titres(periode="tout", type="serie") == {"Ancienne", "Récente"}
+
+    @pytest.mark.parametrize("filtres", [{}, {"id_genre": 1, "id_acteur": 1}])
+    def test_un_filtre_exactement(self, client_connecte, filtres):
+        assert client_connecte.get("/stats/titres", params=filtres).status_code == 422

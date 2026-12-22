@@ -30,6 +30,8 @@ MAX_MOIS = 24          # au-delà, « tout » passe en barres annuelles
 MIN_MOIS = 6           # en deçà, une barre seule ne dirait rien
 MIN_COMPARABLES = 3
 NB_TITRES, NB_GENRES, NB_ACTEURS = 10, 6, 10
+NB_GENRES_PROFIL = 3
+MAX_TITRES_LISTE = 300
 
 
 @dataclass
@@ -236,32 +238,54 @@ def _titres_vus(uid: int, type_: str, debut: date | None):
     return series, films
 
 
-def _titres(db: Session, series, films) -> tuple[int, list[TitreRegarde]]:
-    """(nombre de séries regardées, titres les plus regardés)."""
+def _titres(db: Session, series, films, limite: int = NB_TITRES,
+            id_genre: int | None = None,
+            id_acteur: int | None = None) -> tuple[int, list[TitreRegarde]]:
+    """(nombre de séries regardées, titres les plus regardés), au besoin d'un
+    seul genre ou d'un seul acteur."""
     parties = []
     if series is not None:
-        parties.append(
+        partie = (
             select(literal("serie").label("type"), Serie.reference_tmdb, Serie.titre,
                    Serie.affiche, series.c.minutes, series.c.n)
             .join(series, series.c.id_serie == Serie.id_serie))
+        if id_genre is not None:
+            partie = partie.where(Serie.id_serie.in_(
+                select(categoriser_serie.c.id_serie)
+                .where(categoriser_serie.c.id_genre == id_genre)))
+        if id_acteur is not None:
+            partie = partie.where(Serie.id_serie.in_(
+                select(CastingSerie.id_serie)
+                .where(CastingSerie.id_acteur == id_acteur)))
+        parties.append(partie)
     if films is not None:
-        parties.append(
+        partie = (
             select(literal("film").label("type"), Film.reference_tmdb, Film.titre,
                    Film.affiche, films.c.minutes, films.c.n)
             .join(films, films.c.id_film == Film.id_film))
+        if id_genre is not None:
+            partie = partie.where(Film.id_film.in_(
+                select(categoriser_film.c.id_film)
+                .where(categoriser_film.c.id_genre == id_genre)))
+        if id_acteur is not None:
+            partie = partie.where(Film.id_film.in_(
+                select(CastingFilm.id_film)
+                .where(CastingFilm.id_acteur == id_acteur)))
+        parties.append(partie)
     t = union_all(*parties).subquery()
     lignes = db.execute(
         select(t, func.sum(case((t.c.type == "serie", 1), else_=0)).over()
                .label("nb_series"))
         .order_by(t.c.minutes.desc(), t.c.n.desc(), t.c.titre)
-        .limit(NB_TITRES)).all()
+        .limit(limite)).all()
     return (lignes[0].nb_series if lignes else 0), [
         TitreRegarde(type=l.type, reference_tmdb=l.reference_tmdb, titre=l.titre,
                      affiche=l.affiche, minutes=l.minutes, visionnages=l.n)
         for l in lignes]
 
 
-def _genres(db: Session, series, films, minutes_totales: int) -> list[GenreRegarde]:
+def _genres(db: Session, series, films, minutes_totales: int,
+            limite: int = NB_GENRES) -> list[GenreRegarde]:
     parties = []
     if series is not None:
         parties.append(select(categoriser_serie.c.id_genre, series.c.minutes)
@@ -272,11 +296,11 @@ def _genres(db: Session, series, films, minutes_totales: int) -> list[GenreRegar
     t = union_all(*parties).subquery()
     minutes = func.sum(t.c.minutes)
     lignes = db.execute(
-        select(Genre.libelle, minutes.label("minutes"))
+        select(Genre.id_genre, Genre.libelle, minutes.label("minutes"))
         .join(t, t.c.id_genre == Genre.id_genre)
-        .group_by(Genre.libelle).having(minutes > 0)
-        .order_by(minutes.desc(), Genre.libelle).limit(NB_GENRES))
-    return [GenreRegarde(libelle=l.libelle, minutes=l.minutes,
+        .group_by(Genre.id_genre).having(minutes > 0)
+        .order_by(minutes.desc(), Genre.libelle).limit(limite))
+    return [GenreRegarde(id_genre=l.id_genre, libelle=l.libelle, minutes=l.minutes,
                          part=round(100 * l.minutes / minutes_totales))
             for l in lignes]
 
@@ -340,6 +364,26 @@ def _statuts(db: Session, uid: int) -> dict[str, int]:
         select(SuivreSerie.statut_suivi, func.count())
         .where(SuivreSerie.id_utilisateur == uid)
         .group_by(SuivreSerie.statut_suivi)).tuples().all())
+
+
+def titres(db: Session, uid: int, periode: str, type_: str,
+           id_genre: int | None, id_acteur: int | None) -> list[TitreRegarde]:
+    """Les titres derrière un genre ou un acteur des stats, mêmes filtres que
+    l'écran : le compte annoncé et la liste ouverte doivent concorder."""
+    debut, _, _ = _bornes(periode, _aujourdhui())
+    series_vues, films_vus = _titres_vus(uid, type_, debut)
+    return _titres(db, series_vues, films_vus, MAX_TITRES_LISTE, id_genre, id_acteur)[1]
+
+
+def resume(db: Session, uid: int) -> tuple[int, list[GenreRegarde]]:
+    """(temps total en minutes, genres les plus regardés) pour un profil."""
+    series, films = _titres_vus(uid, "tout", None)
+    minutes = db.scalar(select(
+        select(func.coalesce(func.sum(series.c.minutes), 0)).scalar_subquery()
+        + select(func.coalesce(func.sum(films.c.minutes), 0)).scalar_subquery()))
+    if not minutes:
+        return 0, []
+    return minutes, _genres(db, series, films, minutes, limite=NB_GENRES_PROFIL)
 
 
 def detail(db: Session, uid: int, periode: str, type_: str) -> StatsDetail:

@@ -60,6 +60,7 @@ class TitreRegarde(BaseModel):
 
 
 class GenreRegarde(BaseModel):
+    id_genre: int
     libelle: str
     minutes: int
     # Part du temps de visionnage, en %. Un titre a souvent plusieurs genres :
