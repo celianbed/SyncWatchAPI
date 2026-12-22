@@ -2,11 +2,13 @@
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.orm import Session
+from starlette.exceptions import HTTPException as ErreurHTTP
 
 from api import (accueil, activite, auth, avis, calendrier, collection, decouverte,
                  films, legal, moderation, notifications, partage, recherche, series, stats,
@@ -78,12 +80,26 @@ app.add_middleware(
 # Limitation de débit : renvoie 429 au-delà des quotas (cf. core/limitation.py)
 brancher_limitation(app)
 
-# 422 : une phrase française dans `detail`, pas la liste technique par défaut.
-app.add_exception_handler(RequestValidationError, gestionnaire_erreurs_validation)
+
+@app.exception_handler(ErreurHTTP)
+async def erreur_http(request: Request, erreur: ErreurHTTP):
+    if partage.dans_un_navigateur(request):
+        return partage.page_vide(erreur.status_code)
+    return await http_exception_handler(request, erreur)
+
+
+@app.exception_handler(RequestValidationError)
+async def erreur_validation(request: Request, erreur: RequestValidationError):
+    """422 : une phrase française dans `detail`, pas la liste technique par défaut."""
+    if partage.dans_un_navigateur(request):
+        return partage.page_vide(422)
+    return await gestionnaire_erreurs_validation(request, erreur)
 
 
 @app.api_route("/", methods=["GET", "HEAD"], tags=["sante"])
-def racine():
+def racine(request: Request):
+    if partage.dans_un_navigateur(request):
+        return partage.page_accueil(request)
     reponse = {"application": "SyncWatch"}
     if settings.DOCS_ACTIVES:
         reponse["documentation"] = "/docs"

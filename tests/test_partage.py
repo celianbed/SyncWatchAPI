@@ -214,3 +214,42 @@ def test_l_ancien_nom_de_variable_marche_encore(monkeypatch, nom):
     monkeypatch.delenv("URL_BASE_API", raising=False)
     monkeypatch.setenv(nom, "https://exemple.fr")
     assert Settings(_env_file=None).URL_PUBLIQUE == "https://exemple.fr"
+
+
+class TestDansUnNavigateur:
+    """Une adresse tapée à la main donne une page, jamais du JSON brut."""
+
+    NAVIGATEUR = {"Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
+    # inconnue, réservée aux connectés, faite pour autre chose, lien de mail coupé
+    RIEN_A_MONTRER = [("/nimporte-quoi", 404), ("/stats", 401),
+                      ("/auth/connexion", 405), ("/auth/verifier-email", 422)]
+
+    @pytest.mark.parametrize(("adresse", "code"), [("/", 404), *RIEN_A_MONTRER])
+    def test_rien_ici(self, client, adresse, code):
+        r = client.get(adresse, headers=self.NAVIGATEUR)
+        assert r.status_code == code
+        assert r.headers["content-type"].startswith("text/html")
+        assert "Il n'y a rien ici" in r.text
+        assert "https://apps.apple.com/fr/app/sync-watch/id6809040399" in r.text
+        assert r.headers["x-robots-tag"] == "noindex"
+
+    @pytest.mark.parametrize(("adresse", "code"), RIEN_A_MONTRER)
+    def test_l_app_garde_ses_reponses(self, client, adresse, code):
+        """Elle ne demande pas de HTML : elle lit la phrase dans `detail`."""
+        r = client.get(adresse)
+        assert r.status_code == code
+        assert isinstance(r.json()["detail"], str)
+
+    def test_l_accueil_du_site_presente_l_app(self, client, monkeypatch):
+        monkeypatch.setattr(settings, "URL_PUBLIQUE", "https://syncwatch.fr")
+        r = client.get("https://syncwatch.fr/", headers=self.NAVIGATEUR)
+        assert r.status_code == 200
+        assert "Suis tes séries et tes films" in r.text
+        assert "https://apps.apple.com/fr/app/sync-watch/id6809040399" in r.text
+        # la même adresse sur l'API n'a rien à présenter
+        r = client.get("https://api.syncwatch.fr/", headers=self.NAVIGATEUR)
+        assert r.status_code == 404 and "Il n'y a rien ici" in r.text
+
+    def test_l_adresse_demandee_n_est_pas_recopiee(self, client):
+        r = client.get("/<script>alert(1)</script>", headers=self.NAVIGATEUR)
+        assert "Il n'y a rien ici" in r.text and "alert(1)" not in r.text

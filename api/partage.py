@@ -3,8 +3,12 @@
 # Sur un iPhone où l'app est installée, iOS n'affiche jamais ces pages : il ouvre
 # l'app (liens universels, cf. association_ios). Elles servent aux autres, et ne
 # montrent donc que ce que la personne a choisi de rendre public.
+#
+# S'y ajoutent l'accueil du site et « Il n'y a rien ici », pour qu'une adresse
+# tapée à la main ne tombe pas sur du JSON.
 import html
 import re
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -29,6 +33,7 @@ ID_APP_STORE = "6809040399"
 IMAGES_TMDB = "https://image.tmdb.org/t/p"
 NB_AFFICHES_COLLECTION = 12
 LONGUEUR_RESUME = 160  # description montrée dans l'aperçu d'un message
+PRESENTATION = "Suis tes séries et tes films avec tes amis."
 
 ENTETES = {
     # rien d'exécutable sur ces pages : un texte mal échappé resterait inerte
@@ -74,7 +79,29 @@ def _introuvable(chemin: str, quoi: str) -> HTMLResponse:
     return _page(chemin=chemin, titre="Ça se passe dans l'app",
                  corps=("<h1>Ça se passe dans l'app</h1>"
                         f"<p class=\"doux\">{html.escape(quoi)}</p>"),
-                 description="Suis tes séries et tes films avec tes amis.", code=404)
+                 description=PRESENTATION, code=404)
+
+
+def dans_un_navigateur(request: Request) -> bool:
+    """Un navigateur demande du HTML ; l'app ne précise rien et attend du JSON."""
+    return request.method == "GET" and "text/html" in request.headers.get("accept", "")
+
+
+def page_vide(code: int = 404) -> HTMLResponse:
+    return _page(chemin="/", titre="Il n'y a rien ici",
+                 corps=("<h1>Il n'y a rien ici</h1><p class=\"doux\">"
+                        "Cette page n'existe pas, ou le lien est abîmé.</p>"),
+                 description=PRESENTATION, code=code)
+
+
+def page_accueil(request: Request) -> HTMLResponse:
+    """L'adresse nue : l'app en deux mots sur le site, rien sur celle de l'API."""
+    if request.url.hostname != urlsplit(settings.URL_PUBLIQUE).hostname:
+        return page_vide()
+    return _page(chemin="/", titre="SyncWatch",
+                 corps=("<h1>Suis tes séries et tes films</h1>"
+                        '<p class="doux">Et vois ce que regardent tes amis.</p>'),
+                 description=PRESENTATION)
 
 
 def _affiches(titres: list[ResultatRecherche], classe: str = "") -> str:
@@ -134,7 +161,7 @@ def page_profil(request: Request, pseudo: str, i: str = "",
             corps=("<h1>On t'invite sur SyncWatch</h1>"
                    "<p class=\"doux\">Suis tes séries et tes films, et vois ce que "
                    "regardent tes amis.</p>"),
-            description="Suis tes séries et tes films avec tes amis.",
+            description=PRESENTATION,
             note="Une fois l'app installée, rouvre ce lien pour retrouver "
                  "la personne qui t'invite.")
 

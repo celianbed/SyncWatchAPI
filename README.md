@@ -113,6 +113,10 @@ Variables : `DATABASE_URL` (Neon, avec `?sslmode=require`), `TMDB_API_TOKEN`,
   L'ancien nom, `URL_BASE_API`, reste accepté.
 - La signature des collections vient de `SECRET_KEY` : changer cette clé casse
   les liens de collection déjà envoyés.
+- `syncwatch.fr` tout court présente l'app. Dans un navigateur, une adresse qui
+  n'a pas de page (`api.syncwatch.fr`, une route de l'API) affiche « Il n'y a
+  rien ici ». L'app ne demande pas de HTML : elle garde ses réponses JSON. Pour
+  les lire à la main, passer par `curl` ou, en local, par `/docs`.
 
 ### Tâches cron externes
 
