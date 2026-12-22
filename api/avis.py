@@ -25,7 +25,7 @@ def _refuser_propos_interdits(commentaire: str | None) -> None:
     if contient_propos_interdits(commentaire):
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "Ce commentaire contient des propos que nous n'acceptons pas.")
+            "Ton commentaire contient des mots qu'on n'accepte pas ici.")
 
 
 def _verifier_cible(db: Session, donnees: AvisCreation) -> None:
@@ -36,7 +36,7 @@ def _verifier_cible(db: Session, donnees: AvisCreation) -> None:
         else (Episode, donnees.id_episode)
     )
     if db.get(*cible) is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Cible de l'avis introuvable.")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Titre introuvable.")
 
 
 @router.post("", response_model=AvisPublic, status_code=status.HTTP_201_CREATED)
@@ -190,7 +190,7 @@ def modifier_avis(
     if avis.note is None and not (avis.commentaire or "").strip():
         db.rollback()  # ne pas laisser la mutation en suspens dans la session
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
-                            "L'avis doit garder une note ou un commentaire.")
+                            "Mets au moins une note ou un commentaire.")
     db.commit()
     db.refresh(avis)
     return avis

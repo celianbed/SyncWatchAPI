@@ -32,8 +32,8 @@ router = APIRouter()
 # suivre quelqu'un étant libre, le lien seul ne protégerait de rien.
 RECOMMANDATIONS_PAR_JOUR = 3
 
-MESSAGE_INSCRIPTION = ("Si cette adresse peut être utilisée, un mail de confirmation "
-                       "vient d'être envoyé. Ouvre-le pour activer ton compte.")
+MESSAGE_INSCRIPTION = ("Regarde tes mails, on t'a envoyé un lien "
+                       "pour finir ton inscription.")
 
 
 @router.post("", status_code=status.HTTP_202_ACCEPTED)
@@ -194,7 +194,7 @@ def mes_films_vus(
 def _utilisateur_actif_ou_404(db: Session, id_utilisateur: int) -> Utilisateur:
     cible = db.get(Utilisateur, id_utilisateur)
     if cible is None or cible.statut_compte != "actif":
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Utilisateur introuvable.")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Profil introuvable.")
     return cible
 
 
@@ -206,7 +206,7 @@ def _visible_ou_404(db: Session, moi: Utilisateur, id_utilisateur: int) -> Utili
     """
     cible = _utilisateur_actif_ou_404(db, id_utilisateur)
     if moderation_service.bloque(db, moi.id_utilisateur, id_utilisateur):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Utilisateur introuvable.")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Profil introuvable.")
     return cible
 
 
@@ -219,18 +219,18 @@ def abonner(
     """S'abonner à un utilisateur (asymétrique). Suivi mutuel = amis."""
     if id_utilisateur == utilisateur.id_utilisateur:
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
-                            "On ne peut pas s'abonner à soi-même.")
+                            "Tu ne peux pas te suivre toi-même.")
     _utilisateur_actif_ou_404(db, id_utilisateur)
     if moderation_service.j_ai_bloque(db, utilisateur.id_utilisateur, id_utilisateur):
         raise HTTPException(status.HTTP_403_FORBIDDEN,
-                            "Débloque cette personne pour pouvoir la suivre.")
+                            "Débloque cette personne pour la suivre.")
     if moderation_service.bloque(db, utilisateur.id_utilisateur, id_utilisateur):
         # bloqué par l'autre : même 404 qu'un compte inexistant, sinon le 403
         # confirmerait le blocage à qui n'est pas censé le savoir
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Utilisateur introuvable.")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Profil introuvable.")
     cle = {"id_suiveur": utilisateur.id_utilisateur, "id_suivi": id_utilisateur}
     if db.get(Abonnement, cle) is not None:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Déjà abonné.")
+        raise HTTPException(status.HTTP_409_CONFLICT, "Tu suis déjà cette personne.")
     db.add(Abonnement(**cle))
     # Une seule notification par abonné : sans ce garde-fou, s'abonner et se
     # désabonner en boucle envoyait un push à chaque tour à la personne suivie.
@@ -260,7 +260,7 @@ def se_desabonner(
     lien = db.get(Abonnement, {"id_suiveur": utilisateur.id_utilisateur,
                                "id_suivi": id_utilisateur})
     if lien is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Tu n'es pas abonné.")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Tu ne suis pas cette personne.")
     db.delete(lien)
     db.commit()
 
@@ -278,7 +278,7 @@ def bloquer(
     """
     if id_utilisateur == utilisateur.id_utilisateur:
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
-                            "On ne peut pas se bloquer soi-même.")
+                            "Tu ne peux pas te bloquer toi-même.")
     _utilisateur_actif_ou_404(db, id_utilisateur)
     moderation_service.bloquer(db, utilisateur.id_utilisateur, id_utilisateur)
     return {"statut": "bloque"}
@@ -420,18 +420,18 @@ async def recommander(
     id_auteur, pseudo = utilisateur.id_utilisateur, utilisateur.pseudo
     if id_utilisateur == id_auteur:
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
-                            "On ne se recommande pas un titre à soi-même.")
+                            "Tu ne peux pas te recommander un titre.")
     await en_thread(_verifier_recommandation, db, id_auteur, id_utilisateur)
 
     if donnees.type == "serie":
         serie = await catalogue_service.obtenir_serie(db, tmdb, donnees.reference_tmdb)
         if serie is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "Série inconnue de TMDB.")
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Série introuvable.")
         titre, id_serie, id_film = serie.titre, serie.id_serie, None
     else:
         film = await catalogue_service.obtenir_film(db, tmdb, donnees.reference_tmdb)
         if film is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "Film inconnu de TMDB.")
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Film introuvable.")
         titre, id_serie, id_film = film.titre, None, film.id_film
 
     await en_thread(
@@ -451,7 +451,7 @@ def _verifier_recommandation(db: Session, id_auteur: int, id_destinataire: int) 
             Abonnement.id_suiveur == id_auteur,
             Abonnement.id_suivi == id_destinataire)) is None:
         raise HTTPException(status.HTTP_403_FORBIDDEN,
-                            "On ne recommande qu'aux personnes que l'on suit.")
+                            "Tu dois suivre cette personne pour lui recommander un titre.")
 
     envoyees_aujourdhui = db.scalar(
         select(func.count()).select_from(Notification).where(
@@ -462,7 +462,7 @@ def _verifier_recommandation(db: Session, id_auteur: int, id_destinataire: int) 
     if envoyees_aujourdhui >= RECOMMANDATIONS_PAR_JOUR:
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,
-            "Trop de recommandations envoyées à cette personne aujourd'hui.")
+            "Tu lui as déjà recommandé assez de titres aujourd'hui.")
 
 
 @router.get("/{id_utilisateur}", response_model=ProfilPublic)

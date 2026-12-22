@@ -111,7 +111,7 @@ def test_inscription_envoie_mail_verification(client, inscrire, envoyeur):
     assert "/auth/verifier-email?jeton=" in corps_texte
     # l'email HTML contient un bouton pointant vers le lien de vérification
     assert corps_html is not None
-    assert "Vérifier mon compte" in corps_html
+    assert "Confirmer mon adresse" in corps_html
     assert "/auth/verifier-email?jeton=" in corps_html
 
 
@@ -119,6 +119,8 @@ def test_connexion_refusee_si_non_verifie(client, inscrire):
     inscrire(verifier=False)
     reponse = se_connecter(client, DONNEES_INSCRIPTION["pseudo"])
     assert reponse.status_code == 403
+    # l'app cherche « vérifi » dans ce message pour ouvrir l'écran d'attente
+    assert "vérifi" in reponse.json()["detail"]
 
 
 def test_verifier_email_active_le_compte(client, inscrire, envoyeur):
@@ -192,7 +194,7 @@ def test_mot_de_passe_oublie_envoie_mail(client, inscrire, envoyeur):
     assert len(envoyeur.messages) == 1
     _, _, corps_texte, corps_html = envoyeur.messages[0]
     assert "/auth/reinitialiser-mot-de-passe?jeton=" in corps_texte
-    assert "Réinitialiser mon mot de passe" in corps_html
+    assert "Changer mon mot de passe" in corps_html
 
 
 def test_mot_de_passe_oublie_compte_inconnu_ne_revele_rien(client, envoyeur):

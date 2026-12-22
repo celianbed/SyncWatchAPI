@@ -47,7 +47,7 @@ def retirer_episode_vu(
 ):
     vu = get_ou_404(db, VisionnerEpisode,
                     {"id_utilisateur": utilisateur.id_utilisateur, "id_episode": id_episode},
-                    "Épisode non marqué comme vu.")
+                    "Cet épisode n'est pas coché.")
     db.delete(vu)
     db.commit()
 

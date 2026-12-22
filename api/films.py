@@ -38,7 +38,7 @@ async def fiche_film(
     """Fiche détaillée — servie du cache s'il est frais, sinon rafraîchie depuis TMDB."""
     film = await catalogue_service.obtenir_film(db, tmdb, reference_tmdb)
     if film is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Film inconnu de TMDB.")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Film introuvable.")
     # sérialisée dans le thread : les genres se chargent à la demande, et
     # FastAPI sérialise la réponse d'une route async sur la boucle
     return await en_thread(FilmPublic.model_validate, film)
@@ -59,7 +59,7 @@ async def suivre_film(
 
     film = await catalogue_service.obtenir_film(db, tmdb, reference_tmdb)
     if film is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Film inconnu de TMDB.")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Film introuvable.")
 
     suivi, deja_la = await en_thread(_suivre_film, db, id_utilisateur, film, donnees)
     if deja_la:
@@ -100,7 +100,7 @@ def ne_plus_suivre_film(
     suivi = film and db.get(SuivreFilm, {"id_utilisateur": utilisateur.id_utilisateur,
                                          "id_film": film.id_film})
     if not suivi:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Film non suivi.")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Tu ne suis pas ce film.")
     if suivi.favori:
         # « Retirer de ma liste » ne doit pas faire perdre le favori
         suivi.statut = "vu"
@@ -122,7 +122,7 @@ def mettre_film_en_favori(
     """
     film = film_par_reference(db, reference_tmdb)
     if film is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Film inconnu.")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Film introuvable.")
     suivi = db.get(SuivreFilm, {"id_utilisateur": utilisateur.id_utilisateur,
                                 "id_film": film.id_film})
     if suivi is None:
@@ -168,7 +168,7 @@ async def marquer_film_vu(
     id_utilisateur = utilisateur.id_utilisateur  # avant tout commit, qui l'expirerait
     film = await catalogue_service.obtenir_film(db, tmdb, reference_tmdb)
     if film is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Film inconnu de TMDB.")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Film introuvable.")
     return await en_thread(_marquer_film_vu, db, id_utilisateur, film.id_film)
 
 
@@ -262,6 +262,6 @@ def casting_film(
     elle joue — la liste seule est dans TMDB, ce croisement n'est qu'ici."""
     film = film_par_reference(db, reference_tmdb)
     if film is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Film absent du cache.")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Film introuvable.")
     return casting_service.casting(db, utilisateur.id_utilisateur,
                                    id_film=film.id_film)

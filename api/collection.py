@@ -29,7 +29,7 @@ def _refuser_propos_interdits(*textes: str | None) -> None:
     if any(contient_propos_interdits(texte) for texte in textes):
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "Ce texte contient des propos que nous n'acceptons pas.")
+            "Ce texte contient des mots qu'on n'accepte pas ici.")
 
 
 def _la_mienne(db: Session, id_collection: int, utilisateur: Utilisateur) -> Collection:
@@ -216,14 +216,14 @@ def ajouter_element(
         titre = film_par_reference(db, donnees.reference_tmdb)
         cible = {"id_film": titre.id_film} if titre else None
     if cible is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Titre absent du cache.")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Titre introuvable.")
 
     nombre = db.scalar(select(func.count()).select_from(ElementCollection).where(
         ElementCollection.id_collection == id_collection)) or 0
     if nombre >= collection_service.MAX_ELEMENTS:
         raise HTTPException(
             status.HTTP_409_CONFLICT,
-            f"Une collection contient au plus {collection_service.MAX_ELEMENTS} titres.")
+            f"Une collection ne peut pas dépasser {collection_service.MAX_ELEMENTS} titres.")
 
     db.add(ElementCollection(
         id_collection=id_collection,
@@ -296,7 +296,7 @@ def liker(
     collection = _visible(db, id_collection, utilisateur)
     if collection.id_utilisateur == utilisateur.id_utilisateur:
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
-                            "On ne like pas sa propre collection.")
+                            "Tu ne peux pas liker ta propre collection.")
     # une seule requête, et deux likes simultanés (double tap) ne se heurtent
     # plus sur la clé primaire : le second ne fait rien
     nouveau = db.scalar(insert(LikeCollection).values(

@@ -35,7 +35,7 @@ def signaler(
         avis = get_ou_404(db, Avis, donnees.id_avis, "Avis introuvable.")
         if avis.id_utilisateur == utilisateur.id_utilisateur:
             raise HTTPException(status.HTTP_400_BAD_REQUEST,
-                                "On ne signale pas son propre avis.")
+                                "Tu ne peux pas signaler ton propre avis.")
     elif donnees.id_collection is not None:
         # seulement une collection qu'on peut voir : sinon, la route dirait
         # qu'une collection privée existe
@@ -45,12 +45,12 @@ def signaler(
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Collection introuvable.")
         if collection.id_utilisateur == utilisateur.id_utilisateur:
             raise HTTPException(status.HTTP_400_BAD_REQUEST,
-                                "On ne signale pas sa propre collection.")
+                                "Tu ne peux pas signaler ta propre collection.")
     else:
         if donnees.id_vise == utilisateur.id_utilisateur:
             raise HTTPException(status.HTTP_400_BAD_REQUEST,
-                                "On ne se signale pas soi-même.")
-        get_ou_404(db, Utilisateur, donnees.id_vise, "Utilisateur introuvable.")
+                                "Tu ne peux pas te signaler toi-même.")
+        get_ou_404(db, Utilisateur, donnees.id_vise, "Profil introuvable.")
 
     if moderation_service.deja_signale(db, utilisateur.id_utilisateur,
                                        id_avis=donnees.id_avis,

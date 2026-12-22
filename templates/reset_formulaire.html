@@ -53,16 +53,16 @@
 <body>
   <div class="carte">
     <h1>Nouveau mot de passe</h1>
-    <p class="sous">Choisis un nouveau mot de passe (8 caractères minimum).</p>
+    <p class="sous">8 caractères minimum.</p>
     $bloc_erreur
     <form method="post" action="/auth/reinitialiser-mot-de-passe"
           onsubmit="if(this.mot_de_passe.value!==this.confirmation.value){alert('Les mots de passe ne correspondent pas.');return false;}">
       <input type="hidden" name="jeton" value="$jeton">
       <input type="password" name="mot_de_passe" placeholder="Nouveau mot de passe"
              minlength="8" required autocomplete="new-password">
-      <input type="password" name="confirmation" placeholder="Confirmer le mot de passe"
+      <input type="password" name="confirmation" placeholder="Encore une fois"
              minlength="8" required autocomplete="new-password">
-      <button type="submit">Réinitialiser</button>
+      <button type="submit">Changer mon mot de passe</button>
     </form>
   </div>
 </body>

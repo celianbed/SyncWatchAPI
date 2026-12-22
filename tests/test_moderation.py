@@ -206,7 +206,7 @@ class TestFiltreLexical:
                               json={"id_serie": self._serie(client, jeton),
                                     "note": 1, "commentaire": "quel c0nnard"})
         assert reponse.status_code == 422
-        assert "n'acceptons pas" in reponse.json()["detail"]
+        assert "n'accepte pas" in reponse.json()["detail"]
 
     def test_un_commentaire_ordinaire_passe(self, client, jeton):
         # le filtre ne doit pas gêner l'usage normal, sans quoi il fera plus de

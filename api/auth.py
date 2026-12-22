@@ -52,7 +52,7 @@ def _valider_mot_de_passe(mdp: str, confirmation: str) -> str | None:
     if len(mdp) < 8:
         return "Le mot de passe doit faire au moins 8 caractères."
     if len(mdp.encode("utf-8")) > 72:  # limite bcrypt (octets, pas caractères)
-        return "Mot de passe trop long (limite : 72 octets)."
+        return "Mot de passe trop long."
     return None
 
 
@@ -107,12 +107,14 @@ def connexion(
         consommer_quota_cible(LIMITE_ECHECS_CONNEXION, "echec-connexion", identifiants.username)
         # message unique : ne pas révéler si le compte existe
         raise HTTPException(
-            status.HTTP_401_UNAUTHORIZED, "Identifiants incorrects",
+            status.HTTP_401_UNAUTHORIZED, "Identifiant ou mot de passe incorrect.",
             headers={"WWW-Authenticate": "Bearer"})
     if utilisateur.statut_compte != "actif":
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Compte suspendu ou supprimé")
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Ce compte est suspendu ou supprimé.")
     if not utilisateur.est_verifie:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Adresse mail non vérifiée")
+        # l'app repère « vérifi » dans ce message pour ouvrir l'écran d'attente
+        raise HTTPException(status.HTTP_403_FORBIDDEN,
+                            "Ton adresse mail n'est pas encore vérifiée.")
 
     utilisateur.date_derniere_connexion = func.now()
     db.commit()
@@ -151,13 +153,13 @@ def connexion_google(request: Request, donnees: ConnexionGoogle,
     try:
         infos = _verifier_token_google(donnees.id_token)
     except ValueError:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Jeton Google invalide",
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Connexion Google impossible. Réessaie.",
                             headers={"WWW-Authenticate": "Bearer"})
 
     email = infos.get("email")
     if not email or not infos.get("email_verified"):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED,
-                            "Compte Google sans adresse mail vérifiée")
+                            "Ton compte Google n'a pas d'adresse mail vérifiée.")
 
     utilisateur = db.scalar(select(Utilisateur).where(Utilisateur.adresse_mail == email))
     if utilisateur is None:  # premier passage : création du compte
@@ -172,7 +174,7 @@ def connexion_google(request: Request, donnees: ConnexionGoogle,
         db.flush()
 
     if utilisateur.statut_compte != "actif":
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Compte suspendu ou supprimé")
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Ce compte est suspendu ou supprimé.")
 
     _lier_fournisseur(utilisateur)  # Google a validé l'email → compte marqué vérifié
     utilisateur.date_derniere_connexion = func.now()
@@ -199,13 +201,13 @@ def connexion_apple(request: Request, donnees: ConnexionApple,
     try:
         infos = _verifier_token_apple(donnees.identity_token)
     except ValueError:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Jeton Apple invalide",
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Connexion Apple impossible. Réessaie.",
                             headers={"WWW-Authenticate": "Bearer"})
 
     sub = infos.get("sub")
     if not sub:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED,
-                            "Jeton Apple sans identifiant de compte")
+                            "Connexion Apple impossible. Réessaie.")
 
     email = infos.get("email")
     # email_verified et is_private_email arrivent tantôt en booléen, tantôt en
@@ -237,7 +239,7 @@ def connexion_apple(request: Request, donnees: ConnexionApple,
         db.flush()
 
     if utilisateur.statut_compte != "actif":
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Compte suspendu ou supprimé")
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Ce compte est suspendu ou supprimé.")
 
     utilisateur.sub_apple = sub          # lie le compte Apple aux connexions suivantes
     _lier_fournisseur(utilisateur)       # Apple a validé l'adresse
@@ -258,8 +260,8 @@ def verifier_email(jeton: str = Query(...), db: Session = Depends(get_db)):
     utilisateur = db.get(Utilisateur, id_utilisateur) if id_utilisateur is not None else None
     if utilisateur is None:
         return HTMLResponse(
-            _page_resultat("⚠️", "Lien invalide ou expiré",
-                           "Ce lien de vérification n'est plus valable. Ouvre l'app et demande un nouveau lien."),
+            _page_resultat("⚠️", "Ce lien ne marche plus",
+                           "Demandes-en un nouveau depuis l'app."),
             status_code=status.HTTP_400_BAD_REQUEST)
 
     if not utilisateur.est_verifie:
@@ -267,7 +269,7 @@ def verifier_email(jeton: str = Query(...), db: Session = Depends(get_db)):
         db.commit()
     return HTMLResponse(_page_resultat(
         "✅", "Adresse vérifiée",
-        "Ton compte est activé. Retourne dans l'application SyncWatch : tu vas être connecté automatiquement."))
+        "C'est bon, tu peux retourner dans l'app."))
 
 
 @router.post("/renvoyer-verification", status_code=status.HTTP_202_ACCEPTED)
@@ -288,8 +290,8 @@ def renvoyer_verification(
         jeton = creer_jeton_verification(utilisateur.id_utilisateur)
         taches.add_task(envoyer_mail_verification, envoyeur,
                         utilisateur.adresse_mail, utilisateur.pseudo, jeton)
-    return {"message": "Si un compte non vérifié existe pour cette adresse, "
-                       "un nouveau mail de confirmation vient d'être envoyé."}
+    return {"message": "Si ton compte n'est pas encore confirmé, "
+                       "tu vas recevoir un mail."}
 
 
 @router.post("/mot-de-passe-oublie", status_code=status.HTTP_202_ACCEPTED)
@@ -310,8 +312,8 @@ def mot_de_passe_oublie(
         jeton = creer_jeton_reset(utilisateur.id_utilisateur, utilisateur.mot_de_passe)
         taches.add_task(envoyer_mail_reset, envoyeur,
                         utilisateur.adresse_mail, utilisateur.pseudo, jeton)
-    return {"message": "Si un compte existe pour cette adresse, "
-                       "un mail de réinitialisation vient d'être envoyé."}
+    return {"message": "Si un compte existe avec cette adresse, "
+                       "le lien arrive par mail."}
 
 
 @router.get("/reinitialiser-mot-de-passe", response_class=HTMLResponse)
@@ -320,8 +322,8 @@ def formulaire_reset(jeton: str = Query(...), db: Session = Depends(get_db)):
     utilisateur = _utilisateur_pour_reset(jeton, db)
     if utilisateur is None:
         return HTMLResponse(
-            _page_resultat("⚠️", "Lien invalide ou expiré",
-                           "Ce lien de réinitialisation n'est plus valable. Refais une demande depuis l'app."),
+            _page_resultat("⚠️", "Ce lien ne marche plus",
+                           "Demandes-en un nouveau depuis l'app."),
             status_code=status.HTTP_400_BAD_REQUEST)
     return HTMLResponse(_page_reset_formulaire(jeton))
 
@@ -337,8 +339,8 @@ def reinitialiser_mot_de_passe(
     utilisateur = _utilisateur_pour_reset(jeton, db)
     if utilisateur is None:
         return HTMLResponse(
-            _page_resultat("⚠️", "Lien invalide ou expiré",
-                           "Ce lien de réinitialisation n'est plus valable. Refais une demande depuis l'app."),
+            _page_resultat("⚠️", "Ce lien ne marche plus",
+                           "Demandes-en un nouveau depuis l'app."),
             status_code=status.HTTP_400_BAD_REQUEST)
 
     erreur = _valider_mot_de_passe(mot_de_passe, confirmation)
@@ -353,4 +355,4 @@ def reinitialiser_mot_de_passe(
     db.commit()
     return HTMLResponse(_page_resultat(
         "✅", "Mot de passe modifié",
-        "Ton mot de passe a été changé. Retourne dans l'app SyncWatch et connecte-toi."))
+        "C'est bon, tu peux retourner dans l'app et te connecter."))

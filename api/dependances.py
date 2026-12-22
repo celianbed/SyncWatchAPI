@@ -35,7 +35,7 @@ def utilisateur_courant(
     decode = decoder_jeton_acces(jeton)
     if decode is None:
         raise HTTPException(
-            status.HTTP_401_UNAUTHORIZED, "Jeton invalide ou expiré",
+            status.HTTP_401_UNAUTHORIZED, "Session expirée, reconnecte-toi.",
             headers={"WWW-Authenticate": "Bearer"})
     id_utilisateur, version = decode
     utilisateur = db.get(Utilisateur, id_utilisateur)

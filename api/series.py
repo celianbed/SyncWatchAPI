@@ -27,7 +27,7 @@ def _suivi_ou_404(db: Session, utilisateur: Utilisateur, reference_tmdb: int) ->
     suivi = serie and db.get(SuivreSerie, {"id_utilisateur": utilisateur.id_utilisateur,
                                            "id_serie": serie.id_serie})
     if not suivi:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Série non suivie.")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Tu ne suis pas cette série.")
     return suivi
 
 
@@ -41,7 +41,7 @@ async def fiche_serie(
     """Fiche détaillée — servie du cache s'il est frais, sinon rafraîchie depuis TMDB."""
     serie = await catalogue_service.obtenir_serie(db, tmdb, reference_tmdb)
     if serie is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Série inconnue de TMDB.")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Série introuvable.")
     # sérialisée dans le thread : les genres se chargent à la demande, et
     # FastAPI sérialise la réponse d'une route async sur la boucle
     return await en_thread(SeriePublique.model_validate, serie)
@@ -62,12 +62,12 @@ async def suivre_serie(
 
     serie = await catalogue_service.obtenir_serie(db, tmdb, reference_tmdb)
     if serie is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Série inconnue de TMDB.")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Série introuvable.")
     id_serie = serie.id_serie  # chargée à l'instant : pas de requête
 
     if await en_thread(db.get, SuivreSerie, {"id_utilisateur": id_utilisateur,
                                              "id_serie": id_serie}) is not None:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Série déjà suivie.")
+        raise HTTPException(status.HTTP_409_CONFLICT, "Tu suis déjà cette série.")
 
     # le détail des épisodes n'est stocké que pour les séries suivies
     await catalogue_service.synchroniser_episodes(db, tmdb, serie)
@@ -207,6 +207,6 @@ def casting_serie(
 ):
     """Têtes d'affiche, chacune portant le nombre d'autres titres déjà vus où
     elle joue — la liste seule est dans TMDB, ce croisement n'est qu'ici."""
-    serie = serie_ou_404(db, reference_tmdb, "Série absente du cache.")
+    serie = serie_ou_404(db, reference_tmdb, "Série introuvable.")
     return casting_service.casting(db, utilisateur.id_utilisateur,
                                    id_serie=serie.id_serie)

@@ -1,62 +1,63 @@
 # templates/emails.toml — copie des emails transactionnels SyncWatch.
 # Modifiable sans toucher au code. Placeholders disponibles : $pseudo, $lien, $duree.
+# Ton : on tutoie, phrases courtes, comme dans l'app.
 
 [verification]
-sujet = "Confirmez votre adresse mail SyncWatch"
+sujet = "Confirme ton adresse mail"
 titre = "Confirme ton adresse mail"
-intro = "Bienvenue sur SyncWatch ! Active ton compte en cliquant sur le bouton ci-dessous."
-bouton = "Vérifier mon compte"
-note = "Ce lien expire dans $duree heures."
-pied = "Tu n'es pas à l'origine de cette inscription ? Ignore ce message."
+intro = "Bienvenue sur SyncWatch ! Il reste juste à confirmer ton adresse."
+bouton = "Confirmer mon adresse"
+note = "Le lien marche pendant $duree heures."
+pied = "Ce n'est pas toi qui as créé ce compte ? Ignore ce mail."
 texte = """
-Bonjour $pseudo,
+Salut $pseudo,
 
-Bienvenue sur SyncWatch ! Confirme ton adresse mail en ouvrant ce lien :
+Bienvenue sur SyncWatch ! Il reste juste à confirmer ton adresse :
 
 $lien
 
-Ce lien expire dans $duree heures.
-Si tu n'es pas à l'origine de cette inscription, ignore ce message.
+Le lien marche pendant $duree heures.
+Ce n'est pas toi qui as créé ce compte ? Ignore ce mail.
 """
 
 [compte_existant]
 # Envoyé quand quelqu'un tente de s'inscrire avec une adresse DÉJÀ enregistrée.
 # L'API répond la même chose que pour une inscription normale (anti-énumération) :
 # c'est ce mail qui informe le véritable propriétaire de l'adresse.
-sujet = "Tentative d'inscription avec votre adresse SyncWatch"
+sujet = "Tu as déjà un compte SyncWatch"
 titre = "Tu as déjà un compte"
-intro = "Quelqu'un vient d'essayer de créer un compte SyncWatch avec cette adresse. Tu en as déjà un : connecte-toi normalement, ou choisis un nouveau mot de passe si tu l'as oublié."
-bouton = "Choisir un nouveau mot de passe"
-note = "Ce lien expire dans $duree minutes."
-pied = "Ce n'était pas toi ? Ignore ce message, ton compte n'a pas été modifié."
+intro = "Quelqu'un vient d'essayer de créer un compte avec ton adresse. Si c'est toi, tu en as déjà un : connecte-toi, ou change ton mot de passe si tu l'as oublié."
+bouton = "Changer mon mot de passe"
+note = "Le lien marche pendant $duree minutes."
+pied = "Ce n'était pas toi ? Ignore ce mail, rien n'a changé sur ton compte."
 texte = """
-Bonjour $pseudo,
+Salut $pseudo,
 
-Quelqu'un vient d'essayer de créer un compte SyncWatch avec cette adresse.
-Tu en as déjà un : connecte-toi normalement.
+Quelqu'un vient d'essayer de créer un compte avec ton adresse.
+Si c'est toi, tu en as déjà un : connecte-toi.
 
-Mot de passe oublié ? Choisis-en un nouveau ici :
+Mot de passe oublié ? Tu peux le changer ici :
 
 $lien
 
-Ce lien expire dans $duree minutes.
-Ce n'était pas toi ? Ignore ce message, ton compte n'a pas été modifié.
+Le lien marche pendant $duree minutes.
+Ce n'était pas toi ? Ignore ce mail, rien n'a changé sur ton compte.
 """
 
 [reset]
-sujet = "Réinitialisation de votre mot de passe SyncWatch"
-titre = "Réinitialise ton mot de passe"
-intro = "Tu as demandé à réinitialiser ton mot de passe. Clique sur le bouton ci-dessous pour en choisir un nouveau."
-bouton = "Réinitialiser mon mot de passe"
-note = "Ce lien expire dans $duree minutes."
-pied = "Tu n'es pas à l'origine de cette demande ? Ignore ce message, ton mot de passe reste inchangé."
+sujet = "Change ton mot de passe SyncWatch"
+titre = "Change ton mot de passe"
+intro = "Tu as demandé à changer ton mot de passe, c'est par ici."
+bouton = "Changer mon mot de passe"
+note = "Le lien marche pendant $duree minutes."
+pied = "Tu n'as rien demandé ? Ignore ce mail, ton mot de passe ne change pas."
 texte = """
-Bonjour $pseudo,
+Salut $pseudo,
 
-Tu as demandé à réinitialiser ton mot de passe. Ouvre ce lien pour en choisir un nouveau :
+Tu as demandé à changer ton mot de passe, c'est par ici :
 
 $lien
 
-Ce lien expire dans $duree minutes.
-Si tu n'es pas à l'origine de cette demande, ignore ce message : ton mot de passe reste inchangé.
+Le lien marche pendant $duree minutes.
+Tu n'as rien demandé ? Ignore ce mail, ton mot de passe ne change pas.
 """

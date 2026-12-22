@@ -182,11 +182,11 @@ def envoyer_alerte_signalement(
         f"Cible   : {cible}\n"
         f"Motif   : {motif}\n"
         f"Signalé par : {signaleur}\n"
-        f"Précision : {precision or '—'}\n"
+        f"Précision : {precision or '-'}\n"
     )
     try:
         envoyeur.envoyer(destinataire,
-                         f"[SyncWatch] Signalement {motif} — {cible}",
+                         f"[SyncWatch] Signalement {motif} - {cible}",
                          corps, f"<pre>{html.escape(corps)}</pre>")
     except Exception:  # noqa: BLE001 — journalisé, jamais propagé
         journal.exception("Échec de l'alerte de signalement #%s", id_signalement)

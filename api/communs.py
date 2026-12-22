@@ -45,7 +45,7 @@ def film_par_reference(db: Session, reference_tmdb: int) -> Film | None:
 
 
 def serie_ou_404(db: Session, reference_tmdb: int,
-                 message: str = "Série absente du cache.") -> Serie:
+                 message: str = "Série introuvable.") -> Serie:
     serie = serie_par_reference(db, reference_tmdb)
     if serie is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, message)
