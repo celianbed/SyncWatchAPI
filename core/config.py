@@ -83,17 +83,23 @@ class Settings(BaseSettings):
         # avec des \n littéraux, que le format PEM exige de retrouver en vrais sauts.
         return v.replace("\\n", "\n")
 
-    # Pages légales publiques (/mentions-legales, /confidentialite). L'identité de
-    # l'éditeur est exigée par la loi ; elle vit dans l'environnement et non dans
-    # le dépôt, l'adresse d'un entrepreneur individuel étant une donnée personnelle.
+    # Pages légales publiques (/mentions-legales, /confidentialite). SyncWatch est
+    # édité à titre non professionnel : la loi (LCEN, article 1-1, II) dispense alors
+    # de publier l'adresse de l'éditeur, à condition de donner celle de l'hébergeur.
+    # Si l'app rapporte un jour de l'argent, adresse et SIRET redeviennent dus.
+    # Le nom et le contact, eux, restent : le RGPD exige de dire qui traite les
+    # données. Ils vivent dans l'environnement, étant des données personnelles.
     EDITEUR_NOM: str = ""
-    EDITEUR_ADRESSE: str = ""
-    EDITEUR_SIRET: str = ""
     CONTACT_EMAIL: str = ""  # reçoit aussi les alertes de signalement
-    # Hébergeurs, à compléter avec leur région : elle détermine si des données
-    # sortent de l'Union européenne, ce que la politique doit annoncer.
+    # Hébergeurs, tels qu'ils se présentent dans leurs conditions. Tous deux sont
+    # hors de l'Union européenne, ce que la politique annonce. Neon appartient à
+    # Databricks, qui est la société du contrat.
     HEBERGEUR: str = "Render Services, Inc."
-    HEBERGEUR_BDD: str = "Neon Inc."
+    HEBERGEUR_ADRESSE: str = (
+        "525 Brannan Street, Suite 300, San Francisco, CA 94107, États-Unis")
+    HEBERGEUR_BDD: str = "Databricks, Inc. (Neon)"
+    HEBERGEUR_BDD_ADRESSE: str = (
+        "One Sansome Street, Suite 2900, San Francisco, CA 94104, États-Unis")
 
     # Suivi d'erreurs Sentry (vide = désactivé). DSN à définir en prod.
     SENTRY_DSN: str = ""

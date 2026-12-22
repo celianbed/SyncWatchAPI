@@ -1,6 +1,8 @@
 # tests/test_legal.py — pages légales publiques.
 # Elles conditionnent la fiche App Store : une URL absente, en erreur ou vide de
 # l'identité de l'éditeur est un motif de rejet, et un manquement légal.
+import html
+
 import pytest
 
 from core.config import settings
@@ -11,8 +13,6 @@ PAGES = ["/mentions-legales", "/confidentialite"]
 @pytest.fixture()
 def editeur_configure(monkeypatch):
     monkeypatch.setattr(settings, "EDITEUR_NOM", "Jean Exemple")
-    monkeypatch.setattr(settings, "EDITEUR_ADRESSE", "1 rue du Test, 75000 Paris")
-    monkeypatch.setattr(settings, "EDITEUR_SIRET", "12345678900012")
     monkeypatch.setattr(settings, "CONTACT_EMAIL", "contact@example.com")
 
 
@@ -30,16 +30,28 @@ def test_identite_affichee(client, chemin, editeur_configure):
     assert "contact@example.com" in corps
 
 
-def test_mentions_portent_siret_et_adresse(client, editeur_configure):
-    corps = client.get("/mentions-legales").text
-    assert "12345678900012" in corps
-    assert "1 rue du Test, 75000 Paris" in corps
+@pytest.mark.parametrize("chemin", PAGES)
+def test_edition_a_titre_non_professionnel(client, chemin, editeur_configure):
+    # projet personnel : ni siège, ni SIRET, ni statut d'entreprise sur les pages
+    corps = " ".join(client.get(chemin).text.split())
+    assert "à titre non professionnel" in corps
+    for mention in ("ntrepreneur", "iège", "SIRET", "TVA"):
+        assert mention not in corps
+
+
+def test_mentions_donnent_l_adresse_des_hebergeurs(client):
+    # contrepartie légale : un éditeur non professionnel ne peut taire son adresse
+    # que si la page donne le nom et l'adresse de son hébergeur
+    corps = html.unescape(client.get("/mentions-legales").text)
+    for valeur in (settings.HEBERGEUR, settings.HEBERGEUR_ADRESSE,
+                   settings.HEBERGEUR_BDD, settings.HEBERGEUR_BDD_ADRESSE):
+        assert valeur and valeur in corps
 
 
 @pytest.mark.parametrize("chemin", PAGES)
 def test_identite_manquante_bien_visible(client, chemin, monkeypatch):
     # une identité oubliée doit sauter aux yeux sur la page, pas laisser un blanc
-    for champ in ("EDITEUR_NOM", "EDITEUR_ADRESSE", "EDITEUR_SIRET", "CONTACT_EMAIL"):
+    for champ in ("EDITEUR_NOM", "CONTACT_EMAIL"):
         monkeypatch.setattr(settings, champ, "")
     assert "(à compléter)" in client.get(chemin).text
 

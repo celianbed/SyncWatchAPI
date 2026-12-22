@@ -12,7 +12,7 @@ router = APIRouter()
 
 # Date de dernière révision des textes eux-mêmes : à remonter à la main dès qu'on
 # touche au fond, jamais automatiquement (sinon elle mentirait à chaque déploiement).
-MAJ = "22 décembre 2026"
+MAJ = "23 décembre 2026"
 
 # Un champ d'identité oublié doit crever les yeux sur la page plutôt que de laisser
 # un blanc : une mention légale incomplète est un manquement, pas un détail.
@@ -24,11 +24,11 @@ def _identite() -> dict[str, str]:
     confiance, mais string.Template n'échappe rien et l'échappement est gratuit."""
     champs = {
         "editeur_nom": settings.EDITEUR_NOM,
-        "editeur_adresse": settings.EDITEUR_ADRESSE,
-        "editeur_siret": settings.EDITEUR_SIRET,
         "contact": settings.CONTACT_EMAIL,
         "hebergeur": settings.HEBERGEUR,
+        "hebergeur_adresse": settings.HEBERGEUR_ADRESSE,
         "hebergeur_bdd": settings.HEBERGEUR_BDD,
+        "hebergeur_bdd_adresse": settings.HEBERGEUR_BDD_ADRESSE,
     }
     return {cle: html.escape(valeur) if valeur else MANQUANT
             for cle, valeur in champs.items()}
