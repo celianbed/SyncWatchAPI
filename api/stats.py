@@ -10,7 +10,9 @@ from api.dependances import utilisateur_courant
 from db.database import get_db
 from models import (Episode, Film, SuivreSerie, Utilisateur,
                         VisionnerEpisode, VisionnerFilm)
-from schemas.stats import PeriodeStats, StatsGlobales
+from schemas.stats import (PeriodeFiltre, PeriodeStats, StatsDetail,
+                           StatsGlobales, TypeFiltre)
+from services import stats_service
 
 router = APIRouter()
 
@@ -97,3 +99,18 @@ def historique(
     return [PeriodeStats(periode=ligne.periode, episodes_vus=ligne.episodes_vus,
                          films_vus=ligne.films_vus, minutes=ligne.minutes)
             for ligne in db.execute(requete)]
+
+
+@router.get("/detail", response_model=StatsDetail)
+def stats_detail(
+    periode: PeriodeFiltre = "30j",
+    type: TypeFiltre = "tout",
+    utilisateur: Utilisateur = Depends(utilisateur_courant),
+    db: Session = Depends(get_db),
+):
+    """Tout l'écran Statistiques en un appel, filtré par période et par type.
+
+    `/stats` et `/stats/historique` restent servis : le profil et les versions
+    de l'app jusqu'à la 1.3 les utilisent.
+    """
+    return stats_service.detail(db, utilisateur.id_utilisateur, periode, type)
