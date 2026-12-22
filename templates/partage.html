@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>$titre</title>
+  <meta name="description" content="$description">
+  <meta name="robots" content="noindex">
+  <meta property="og:site_name" content="SyncWatch">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="$titre">
+  <meta property="og:description" content="$description">
+  <meta property="og:url" content="$lien">
+  $balise_image
+  <meta name="apple-itunes-app" content="app-id=$id_app_store, app-argument=$lien">
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      background: #0F172A radial-gradient(90% 340px at 50% 0, rgba(139, 92, 246, .28), transparent) no-repeat;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+      color: #F1F5F9;
+      line-height: 1.5;
+    }
+    main {
+      flex: 1;
+      width: 100%;
+      max-width: 460px;
+      margin: 0 auto;
+      padding: 28px 20px 32px;
+      text-align: center;
+    }
+    .marque { margin: 0 0 32px; font-size: 17px; font-weight: 700; }
+    .marque b { color: #A78BFA; }
+    .avatar {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 96px;
+      height: 96px;
+      margin: 0 auto 16px;
+      border-radius: 50%;
+      background: rgba(139, 92, 246, .22);
+      color: #A78BFA;
+      font-size: 32px;
+      font-weight: 700;
+    }
+    h1 { margin: 0; font-size: 28px; line-height: 1.2; overflow-wrap: anywhere; }
+    h2 { margin: 28px 0 12px; font-size: 16px; text-align: left; }
+    .surtitre { margin: 0 0 2px; color: #A78BFA; font-size: 14px; font-weight: 600; }
+    .doux { margin: 6px 0 0; color: #94A3B8; font-size: 15px; }
+    .temps { margin: 22px 0 0; font-size: 44px; font-weight: 800; line-height: 1.1; }
+    .temps + .doux { margin-top: 2px; }
+    .genres { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 18px 0 0; }
+    .genres span { padding: 6px 12px; border-radius: 999px; background: #1E293B; color: #CBD5E1; font-size: 13px; }
+    .synopsis { margin: 18px 0 0; color: #CBD5E1; font-size: 15px; text-align: left; overflow-wrap: anywhere; }
+    .affiches { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 0; padding: 0; list-style: none; }
+    .synopsis + .affiches, .doux + .affiches { margin-top: 24px; }
+    .affiches.seule { grid-template-columns: 190px; justify-content: center; margin-bottom: 20px; }
+    .affiches img, .sans-affiche { display: block; width: 100%; height: auto; aspect-ratio: 2 / 3; border-radius: 12px; background: #1E293B; object-fit: cover; }
+    .sans-affiche { display: flex; align-items: center; justify-content: center; padding: 8px; color: #94A3B8; font-size: 13px; overflow-wrap: anywhere; }
+    .actions { margin-top: 32px; }
+    .bouton { display: block; padding: 15px 20px; border-radius: 16px; background: #8B5CF6; color: #fff; font-size: 16px; font-weight: 700; text-decoration: none; }
+    .lien { display: inline-block; padding: 14px 12px 0; color: #A78BFA; font-size: 15px; font-weight: 600; text-decoration: none; }
+    .note { margin: 14px 0 0; color: #94A3B8; font-size: 13px; }
+    footer { padding: 0 20px 28px; color: #7C8BA1; font-size: 12px; text-align: center; }
+    footer p { max-width: 460px; margin: 6px auto 0; }
+    footer a { color: #94A3B8; }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="marque"><b>Sync</b>Watch</p>
+    $corps
+    <div class="actions">
+      <a class="bouton" href="https://apps.apple.com/fr/app/sync-watch/id$id_app_store">Télécharger sur l'App Store</a>
+      <a class="lien" href="$lien_app">J'ai déjà l'app</a>
+      <p class="note">$note</p>
+    </div>
+  </main>
+  <footer>
+    <p><a href="/confidentialite">Confidentialité</a> · <a href="/mentions-legales">Mentions légales</a>$signaler</p>
+    <p>Infos et affiches : TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+  </footer>
+</body>
+</html>

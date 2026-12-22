@@ -80,3 +80,4 @@ class CollectionResume(BaseModel):
 
 class CollectionDetail(CollectionResume):
     elements: list[ElementPublic]
+    lien: str | None  # lien de partage ; None tant qu'elle est privée

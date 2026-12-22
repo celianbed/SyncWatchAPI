@@ -12,13 +12,14 @@ from core.securite import (creer_jeton_reset, creer_jeton_verification,
 from db.database import get_db
 from models import (Abonnement, Blocage, Film, Notification, Serie, SuivreFilm,
                        SuivreSerie, Utilisateur, VisionnerFilm)
+from schemas.profil import Epingles, EpinglesMaj, TypeTitre
 from schemas.recherche import ResultatRecherche
 from schemas.social import (AvisProfil, Compatibilite, ProfilPublic,
                                RecommandationCreation, ResumeUtilisateur)
 from schemas.utilisateur import (UtilisateurCreation, UtilisateurMaj,
                                      UtilisateurPublic)
 from services import (catalogue_service, moderation_service, notification_service,
-                      social_service)
+                      profil_service, social_service)
 from services.apple_auth import revoquer as revoquer_apple
 from services.tmdb_client import ClientTMDB
 from services.email_service import (Envoyeur, envoyer_mail_compte_existant,
@@ -94,10 +95,11 @@ def modifier_moi(
     utilisateur: Utilisateur = Depends(utilisateur_courant),
     db: Session = Depends(get_db),
 ):
-    """Met à jour le profil (pseudo, avatar) — champs absents inchangés."""
+    """Met à jour le profil (pseudo, avatar, partage) — champs absents inchangés."""
     champs = donnees.model_dump(exclude_unset=True)
-    if champs.get("pseudo") is None:
-        champs.pop("pseudo", None)  # le pseudo est obligatoire : null ignoré
+    for obligatoire in ("pseudo", "profil_partage"):
+        if champs.get(obligatoire) is None:
+            champs.pop(obligatoire, None)  # null ignoré
     nouveau_pseudo = champs.get("pseudo")
     if (nouveau_pseudo and nouveau_pseudo != utilisateur.pseudo
             and db.scalar(select(Utilisateur).where(Utilisateur.pseudo == nouveau_pseudo))):
@@ -189,6 +191,31 @@ def mes_films_vus(
     return [ResultatRecherche.depuis_film(f) for f in films]
 
 
+# ── Profil : titres épinglés ──
+
+@router.put("/moi/epingles", response_model=Epingles)
+def modifier_epingles(
+    donnees: EpinglesMaj,
+    utilisateur: Utilisateur = Depends(utilisateur_courant),
+    db: Session = Depends(get_db),
+):
+    """Remplace mes titres préférés (3 séries et 3 films au plus, dans l'ordre)."""
+    uid = utilisateur.id_utilisateur
+    if not profil_service.epingler(db, uid, donnees.series, donnees.films):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Titre introuvable.")
+    return profil_service.epingles(db, uid)
+
+
+@router.get("/moi/epinglables", response_model=list[ResultatRecherche])
+def mes_epinglables(
+    type: TypeTitre,
+    utilisateur: Utilisateur = Depends(utilisateur_courant),
+    db: Session = Depends(get_db),
+):
+    """Ma bibliothèque, favoris d'abord : de quoi choisir mes préférés."""
+    return profil_service.epinglables(db, utilisateur.id_utilisateur, type)
+
+
 # ── Social : abonnements (suivre un utilisateur ; amitié = suivi mutuel) ──
 
 def _utilisateur_actif_ou_404(db: Session, id_utilisateur: int) -> Utilisateur:
@@ -208,6 +235,25 @@ def _visible_ou_404(db: Session, moi: Utilisateur, id_utilisateur: int) -> Utili
     if moderation_service.bloque(db, moi.id_utilisateur, id_utilisateur):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Profil introuvable.")
     return cible
+
+
+# déclarée avant les routes /{id_utilisateur}/… : un pseudo « avis » ou
+# « abonnes » serait sinon capté par elles
+@router.get("/par-pseudo/{pseudo}", response_model=ProfilPublic)
+def lire_par_pseudo(
+    pseudo: str,
+    utilisateur: Utilisateur = Depends(utilisateur_courant),
+    db: Session = Depends(get_db),
+):
+    """Le profil derrière un lien syncwatch.fr/u/{pseudo} ouvert dans l'app.
+
+    Ne dépend pas du partage web : dans l'app, les membres se voient déjà.
+    """
+    cible = db.scalar(select(Utilisateur).where(Utilisateur.pseudo == pseudo))
+    if cible is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Profil introuvable.")
+    cible = _visible_ou_404(db, utilisateur, cible.id_utilisateur)
+    return social_service.profil_detaille(db, utilisateur.id_utilisateur, cible)
 
 
 @router.post("/{id_utilisateur}/abonner", status_code=status.HTTP_201_CREATED)

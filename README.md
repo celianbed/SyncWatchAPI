@@ -93,6 +93,27 @@ dans le tableau de bord Render**, à renseigner là.
 Variables : `DATABASE_URL` (Neon, avec `?sslmode=require`), `TMDB_API_TOKEN`,
 `SECRET_KEY`, `CRON_SECRET`, `FIREBASE_CREDENTIALS_JSON`.
 
+### Liens partagés (`syncwatch.fr`)
+
+`api/partage.py` sert les pages derrière les liens de l'app :
+
+| Lien | Page |
+|---|---|
+| `/u/{pseudo}` | un profil, si la personne a activé « Visible sans l'app » |
+| `/u/{pseudo}?i=1` | une invitation : marche toujours, ne montre rien de plus |
+| `/s/{ref}` et `/f/{ref}` | une série, un film (référence TMDB, lus dans le cache) |
+| `/c/{id}-{signature}` | une collection publique (lien fourni par l'API) |
+
+- Ces formes sont figées : l'app publiée et des liens déjà envoyés en dépendent.
+- `/.well-known/apple-app-site-association` dit à iOS d'ouvrir ces liens dans
+  l'app. Apple le lit sans suivre de redirection : `syncwatch.fr` doit répondre
+  directement. Un changement n'est pas immédiat : les serveurs d'Apple relisent
+  le fichier sous 24 h environ, un iPhone à peu près une fois par semaine.
+- La variable `URL_PUBLIQUE` porte l'adresse du site (`https://syncwatch.fr`).
+  L'ancien nom, `URL_BASE_API`, reste accepté.
+- La signature des collections vient de `SECRET_KEY` : changer cette clé casse
+  les liens de collection déjà envoyés.
+
 ### Tâches cron externes
 
 Elles ne sont pas gérées par Render : **sans elles, aucune notification de

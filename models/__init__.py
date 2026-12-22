@@ -10,6 +10,7 @@ from models.abonnement import Abonnement
 from models.casting import Acteur, CastingFilm, CastingSerie
 from models.moderation import Blocage, Signalement
 from models.collection import Collection, ElementCollection, LikeCollection
+from models.epingle import TitreEpingle
 
 __all__ = [
     "Utilisateur",
@@ -23,4 +24,5 @@ __all__ = [
     "Acteur", "CastingSerie", "CastingFilm",
     "Blocage", "Signalement",
     "Collection", "ElementCollection", "LikeCollection",
+    "TitreEpingle",
 ]

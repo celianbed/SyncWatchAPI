@@ -9,7 +9,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from api import (accueil, activite, auth, avis, calendrier, collection, decouverte,
-                 films, legal, moderation, notifications, recherche, series, stats,
+                 films, legal, moderation, notifications, partage, recherche, series, stats,
                  taches, utilisateurs, visionnage)
 from core.config import SECRET_KEY_PAR_DEFAUT, settings
 from core.limitation import brancher_limitation
@@ -129,3 +129,4 @@ app.include_router(taches.router, prefix="/taches", tags=["taches"])
 app.include_router(moderation.router, tags=["moderation"])
 app.include_router(collection.router, tags=["collections"])
 app.include_router(legal.router, tags=["legal"])
+app.include_router(partage.router, tags=["partage"])

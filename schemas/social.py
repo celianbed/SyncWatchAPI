@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from schemas.profil import Vitrine
+
 
 class RecommandationCreation(BaseModel):
     """Recommander un titre à un ami."""
@@ -67,3 +69,4 @@ class ProfilPublic(BaseModel):
     nb_films: int
     est_abonne: bool
     me_suit: bool
+    vitrine: Vitrine  # titres épinglés, temps passé, genres

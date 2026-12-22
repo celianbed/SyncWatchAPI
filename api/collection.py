@@ -17,7 +17,7 @@ from db.database import get_db
 from models import Collection, ElementCollection, LikeCollection, Notification, Utilisateur
 from schemas.collection import (CollectionCreation, CollectionDetail, CollectionMaj,
                                 CollectionResume, ElementAjout, OrdreElements)
-from services import collection_service, notification_service
+from services import collection_service, notification_service, partage_service
 
 router = APIRouter()
 
@@ -50,8 +50,11 @@ def _visible(db: Session, id_collection: int, utilisateur: Utilisateur) -> Colle
 
 def _detail(db: Session, collection: Collection, utilisateur: Utilisateur) -> CollectionDetail:
     resume = collection_service.resumer(db, [collection], utilisateur.id_utilisateur)[0]
-    return CollectionDetail(**resume.model_dump(),
-                            elements=collection_service.elements(db, collection.id_collection))
+    return CollectionDetail(
+        **resume.model_dump(),
+        elements=collection_service.elements(db, collection.id_collection),
+        lien=(partage_service.lien_collection(collection.id_collection)
+              if collection.est_publique else None))
 
 
 @router.post("/collections", response_model=CollectionDetail,

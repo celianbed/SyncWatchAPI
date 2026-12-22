@@ -37,6 +37,10 @@ class Utilisateur(Base):
     # Portée par chaque jeton d'accès (claim "ver") : l'incrémenter révoque d'un
     # coup toutes les sessions ouvertes — à chaque changement de mot de passe.
     version_jeton: Mapped[int] = mapped_column(Integer, server_default="0", default=0)
+    # Profil visible sur le web par son lien (/u/pseudo), sans compte. Désactivé
+    # par défaut : chacun choisit.
+    profil_partage: Mapped[bool] = mapped_column(
+        Boolean, server_default="false", default=False)
 
     __table_args__ = (
         CheckConstraint("statut_compte IN ('actif','suspendu','supprime')", name="chk_statut_compte"),

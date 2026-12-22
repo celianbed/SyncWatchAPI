@@ -12,7 +12,7 @@ router = APIRouter()
 
 # Date de dernière révision des textes eux-mêmes : à remonter à la main dès qu'on
 # touche au fond, jamais automatiquement (sinon elle mentirait à chaque déploiement).
-MAJ = "5 septembre 2026"
+MAJ = "22 décembre 2026"
 
 # Un champ d'identité oublié doit crever les yeux sur la page plutôt que de laisser
 # un blanc : une mention légale incomplète est un manquement, pas un détail.

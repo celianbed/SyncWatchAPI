@@ -63,6 +63,8 @@ class UtilisateurMaj(BaseModel):
                                pattern=MOTIF_PSEUDO)
     # URL d'image DiceBear ; null explicite = retirer l'avatar
     avatar: str | None = Field(default=None, max_length=500)
+    # profil visible sur le web par son lien
+    profil_partage: bool | None = None
 
     @field_validator("avatar")
     @classmethod
@@ -84,5 +86,6 @@ class UtilisateurPublic(BaseModel):
     date_inscription: datetime
     statut_compte: str
     est_verifie: bool
+    profil_partage: bool
 
 

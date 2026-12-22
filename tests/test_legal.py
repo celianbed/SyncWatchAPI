@@ -68,3 +68,9 @@ def test_les_deux_pages_se_citent(client):
     # App Store Connect demande une URL de confidentialité : elle doit être trouvable
     assert "/confidentialite" in client.get("/mentions-legales").text
     assert "/mentions-legales" in client.get("/confidentialite").text
+
+
+def test_la_confidentialite_dit_ce_qui_sort_de_l_app(client):
+    corps = client.get("/confidentialite").text
+    assert "Sur le web, au moyen d'un lien" in corps
+    assert "désactivée par" in corps

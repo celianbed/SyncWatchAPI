@@ -1,7 +1,7 @@
 # core/config.py
 from pathlib import Path
 
-from pydantic import field_validator
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Sentinelle : clé de signature non configurée (l'app refuse de démarrer avec, cf. main.py)
@@ -102,8 +102,14 @@ class Settings(BaseSettings):
     # Secret exigé par /taches/* (déclenchement par un cron externe en prod)
     CRON_SECRET: str = ""
 
+    # Adresse publique du site (https://syncwatch.fr en prod), sans « / » final :
+    # liens des mails et liens de partage. S'appelait URL_BASE_API, nom trompeur
+    # puisque l'app, elle, parle à api.syncwatch.fr ; l'ancien nom reste lu.
+    URL_PUBLIQUE: str = Field(
+        default="http://localhost:8000",
+        validation_alias=AliasChoices("URL_PUBLIQUE", "URL_BASE_API"))
+
     # Vérification d'adresse mail
-    URL_BASE_API: str = "http://localhost:8000"  # sert à construire le lien de vérification
     DUREE_JETON_VERIF_HEURES: int = 48
     DUREE_JETON_RESET_MINUTES: int = 30  # lien « mot de passe oublié » : court par sécurité
     MAIL_EXPEDITEUR: str = "no-reply@syncwatch.app"  # « From » des mails (validé chez Brevo)

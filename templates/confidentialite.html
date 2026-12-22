@@ -19,7 +19,8 @@
         dans l'application ni sur les présentes pages. Aucune vente ni cession de
         données à des tiers. Aucun profilage et aucune décision automatisée.
         Aucun accès à votre position, à vos contacts, à vos photos ou à votre
-        microphone.
+        microphone. Si vous enregistrez l'image de votre profil dans vos photos,
+        l'application l'y ajoute sans pouvoir consulter les autres.
       </p>
     </div>
 
@@ -40,6 +41,7 @@
       <tr><td>Séries et films suivis, et leur statut de suivi</td><td>Objet même du service</td><td>Exécution du contrat</td></tr>
       <tr><td>Épisodes et films marqués comme vus, et leur date</td><td>Calcul de votre progression, du prochain épisode à regarder et de vos statistiques</td><td>Exécution du contrat</td></tr>
       <tr><td>Avis : note et commentaire</td><td>Affichage de vos avis, y compris auprès des autres membres</td><td>Exécution du contrat</td></tr>
+      <tr><td>Séries et films préférés, épinglés en haut du profil</td><td>Présentation de votre profil. Facultatif</td><td>Exécution du contrat</td></tr>
       <tr><td>Abonnements entre membres</td><td>Fonctionnement du fil d'activité et des fonctionnalités sociales</td><td>Exécution du contrat</td></tr>
       <tr><td>Notifications reçues et leur statut de lecture</td><td>Affichage de l'historique des notifications</td><td>Exécution du contrat</td></tr>
     </table>
@@ -51,6 +53,35 @@
       <tr><td>Adresse IP</td><td>Limitation du nombre de requêtes et prévention des tentatives d'intrusion. Elle est traitée à la volée et n'est jamais enregistrée en base de données</td><td>Intérêt légitime</td></tr>
       <tr><td>Journal des erreurs techniques</td><td>Correction des dysfonctionnements. L'outil employé est configuré pour ne transmettre aucune donnée personnelle</td><td>Intérêt légitime</td></tr>
     </table>
+
+    <h2>Ce que les autres voient</h2>
+    <h3>Dans l'application</h3>
+    <p>
+      Les autres membres peuvent consulter votre pseudonyme, votre avatar, votre
+      date d'inscription, les séries que vous suivez, les films que vous avez vus,
+      le temps total passé, vos genres les plus regardés, vos titres préférés, vos
+      avis, vos collections publiques et vos abonnements. Votre adresse
+      électronique n'est jamais visible. Une personne que vous bloquez ne voit
+      plus rien de tout cela.
+    </p>
+    <h3>Sur le web, au moyen d'un lien</h3>
+    <ul>
+      <li><strong>Votre profil</strong> : cette page est <strong>désactivée par
+      défaut</strong>. Si vous l'activez, toute personne disposant du lien, même
+      sans compte, voit votre pseudonyme, votre avatar, le nombre de vos séries et
+      de vos films, le temps passé, vos genres et vos titres préférés. Vos avis,
+      vos abonnements et votre adresse électronique n'y figurent pas. Vous pouvez
+      la désactiver à tout moment dans l'application, avec effet immédiat.</li>
+      <li><strong>Vos collections publiques</strong> : leur nom, leur description
+      et leurs titres sont visibles par les personnes disposant du lien. Votre
+      pseudonyme n'y figure que si vous avez activé la page de votre profil.</li>
+      <li><strong>Un lien d'invitation</strong> contient votre pseudonyme dans son
+      adresse. Il n'affiche rien d'autre à votre sujet tant que la page de votre
+      profil n'est pas activée.</li>
+    </ul>
+    <p>
+      Il est demandé aux moteurs de recherche de ne pas référencer ces pages.
+    </p>
 
     <h2>Connexion au moyen de Google ou d'Apple</h2>
     <p>
@@ -80,9 +111,9 @@
       <li><strong>Google (Firebase Cloud Messaging)</strong> - acheminement des notifications ; ce service reçoit le jeton de l'appareil ainsi que le texte de la notification.</li>
       <li><strong>Brevo</strong> - envoi des messages de service ; ce service reçoit votre adresse électronique.</li>
       <li><strong>Google</strong> et <strong>Apple</strong> - uniquement en cas d'utilisation de leur bouton de connexion.</li>
-      <li><strong>The Movie Database (TMDB)</strong> - fourniture des fiches et des affiches. Les images étant chargées depuis ses serveurs, l'adresse IP de votre appareil lui est visible.</li>
+      <li><strong>The Movie Database (TMDB)</strong> - fourniture des fiches et des affiches. Les images étant chargées depuis ses serveurs, y compris sur les pages web de partage, l'adresse IP de votre appareil lui est visible.</li>
       <li><strong>YouTube (Google)</strong> - lecture des bandes-annonces, soumise aux conditions d'utilisation de YouTube.</li>
-      <li><strong>DiceBear</strong> - génération des images d'avatar proposées dans le profil. Ces images étant chargées depuis ses serveurs, l'adresse IP de votre appareil lui est visible ; aucune donnée de compte ne lui est transmise.</li>
+      <li><strong>DiceBear</strong> - génération des images d'avatar proposées dans le profil. Ces images étant chargées depuis ses serveurs, y compris sur les pages web de partage, l'adresse IP de votre appareil lui est visible ; aucune donnée de compte ne lui est transmise.</li>
     </ul>
     <p>
       Certains de ces prestataires sont établis en dehors de l'Union européenne.
@@ -114,7 +145,8 @@
     <ul>
       <li>le compte, l'adresse électronique, le pseudonyme et l'avatar ;</li>
       <li>les séries et films suivis, ainsi que l'intégralité de l'historique de visionnage ;</li>
-      <li>les avis et les notes ;</li>
+      <li>les avis, les notes, les collections et les titres préférés ;</li>
+      <li>la page web de votre profil, si elle était activée ;</li>
       <li>les abonnements souscrits et ceux dont le compte faisait l'objet ;</li>
       <li>les notifications et les jetons des appareils enregistrés.</li>
     </ul>

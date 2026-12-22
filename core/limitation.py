@@ -61,6 +61,8 @@ LIMITE_RECHERCHE = "30/minute"
 # une dizaine d'un coup et le défilement infini une par page. Presque toujours
 # servies par le cache : un quota plus large suffit à couper l'abus.
 LIMITE_EXPLORATION = "90/minute"
+# Pages web de partage : ouvertes sans compte, chacune interroge la base.
+LIMITE_PARTAGE = "60/minute"
 
 
 # ── Quotas par cible (adresse mail, identifiant) ─────────────────────────────

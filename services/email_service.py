@@ -98,11 +98,11 @@ def envoyeur_par_defaut() -> Envoyeur:
 
 
 def construire_lien_verification(jeton: str) -> str:
-    return f"{settings.URL_BASE_API}/auth/verifier-email?jeton={jeton}"
+    return f"{settings.URL_PUBLIQUE}/auth/verifier-email?jeton={jeton}"
 
 
 def construire_lien_reset(jeton: str) -> str:
-    return f"{settings.URL_BASE_API}/auth/reinitialiser-mot-de-passe?jeton={jeton}"
+    return f"{settings.URL_PUBLIQUE}/auth/reinitialiser-mot-de-passe?jeton={jeton}"
 
 
 def _corps_html_bouton(pseudo: str, titre: str, intro: str, texte_bouton: str,

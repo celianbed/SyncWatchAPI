@@ -1,11 +1,11 @@
 # services/social_service.py — logique du graphe social (abonnements / amitié).
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session
 
 from models import (Abonnement, Avis, Episode, Film, Saison, Serie,
                        SuivreFilm, SuivreSerie, Utilisateur, VisionnerEpisode,
                        VisionnerFilm)
-from services import moderation_service
+from services import moderation_service, profil_service
 
 
 def _films_vus_par_user(db: Session, ids: list[int]) -> dict[int, int]:
@@ -252,33 +252,39 @@ def fil_activite(db: Session, uid: int, limite: int = 40) -> list[dict]:
 
 
 def profil_detaille(db: Session, uid_courant: int, cible: Utilisateur) -> dict:
-    """Profil public détaillé (compteurs abonnés/abonnements/séries + relation)."""
+    """Profil public détaillé (compteurs, relation, vitrine).
+
+    Les compteurs partent en une seule requête : l'une après l'autre, elles
+    coûtaient chacune un aller-retour jusqu'à la base.
+    """
     cid = cible.id_utilisateur
     # mêmes exclusions que les listes servies par /abonnes et /abonnements :
     # sinon l'en-tête annonce « 5 abonnés » au-dessus d'une liste de quatre.
     masques = moderation_service.ids_masques(db, uid_courant)
-    nb_abonnes = db.scalar(select(func.count()).select_from(Abonnement)
-                           .where(Abonnement.id_suivi == cid,
-                                  Abonnement.id_suiveur.not_in(masques)))
-    nb_abonnements = db.scalar(select(func.count()).select_from(Abonnement)
-                               .where(Abonnement.id_suiveur == cid,
-                                      Abonnement.id_suivi.not_in(masques)))
-    nb_films = _films_vus_par_user(db, [cid]).get(cid, 0)
-    nb_series = db.scalar(select(func.count()).select_from(SuivreSerie)
-                          .where(SuivreSerie.id_utilisateur == cid))
-    est_abonne = db.get(
-        Abonnement, {"id_suiveur": uid_courant, "id_suivi": cid}) is not None
-    me_suit = db.get(
-        Abonnement, {"id_suiveur": cid, "id_suivi": uid_courant}) is not None
+
+    def nombre(quoi, *conditions):
+        return select(func.count(quoi)).where(*conditions).scalar_subquery()
+
+    compteurs = db.execute(select(
+        nombre(Abonnement.id_suiveur, Abonnement.id_suivi == cid,
+               Abonnement.id_suiveur.not_in(masques)).label("nb_abonnes"),
+        nombre(Abonnement.id_suivi, Abonnement.id_suiveur == cid,
+               Abonnement.id_suivi.not_in(masques)).label("nb_abonnements"),
+        nombre(SuivreSerie.id_serie,
+               SuivreSerie.id_utilisateur == cid).label("nb_series"),
+        # films vus, distincts : cf. _films_vus_par_user
+        nombre(VisionnerFilm.id_film.distinct(),
+               VisionnerFilm.id_utilisateur == cid).label("nb_films"),
+        exists().where(Abonnement.id_suiveur == uid_courant,
+                       Abonnement.id_suivi == cid).label("est_abonne"),
+        exists().where(Abonnement.id_suiveur == cid,
+                       Abonnement.id_suivi == uid_courant).label("me_suit"),
+    )).one()
     return {
         "id_utilisateur": cid,
         "pseudo": cible.pseudo,
         "avatar": cible.avatar,
         "date_inscription": cible.date_inscription,
-        "nb_abonnes": nb_abonnes,
-        "nb_abonnements": nb_abonnements,
-        "nb_series": nb_series,
-        "nb_films": nb_films,
-        "est_abonne": est_abonne,
-        "me_suit": me_suit,
+        **compteurs._mapping,
+        "vitrine": profil_service.vitrine(db, cid),
     }
