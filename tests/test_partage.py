@@ -55,17 +55,19 @@ class TestProfil:
         _partager(db, moi)
         r = client.get("/u/celian")
         assert r.status_code == 200
-        for attendu in ("celian", "3 h 00", "1 série · 1 film", "Drame", "Lost", "Heat",
+        for attendu in ("celian", "1 série · 1 film", "Drame", "Lost", "Heat",
                         "https://image.tmdb.org/t/p/w342/lost.jpg",
                         "https://apps.apple.com/fr/app/sync-watch/id6809040399",
                         "syncwatch://u/celian", "not endorsed or certified by TMDB"):
             assert attendu in r.text, attendu
 
-    def test_jamais_l_adresse_ni_les_avis(self, client, db, moi, h):
-        serie = h.serie("Lost")
+    def test_jamais_l_adresse_ni_les_avis_ni_le_temps_passe(self, client, db, moi, h):
+        serie = h.serie("Lost", duree=60)
+        h.vu(serie, 1)
         h.note(3, serie=serie)
         _partager(db, moi)
         page = client.get("/u/celian").text
+        assert "1 h" not in page and "60 min" not in page and "écran" not in page
         assert "celian@example.com" not in page
         assert "Lost" not in page  # noté et suivi, mais pas épinglé
 

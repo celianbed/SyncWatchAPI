@@ -439,13 +439,28 @@ def avis_utilisateur(
     return social_service.avis_profil(db, id_utilisateur)
 
 
+@router.get("/{id_utilisateur}/en-commun", response_model=list[ResultatRecherche])
+def en_commun(
+    id_utilisateur: int,
+    utilisateur: Utilisateur = Depends(utilisateur_courant),
+    db: Session = Depends(get_db),
+):
+    """Les séries et les films que {id_utilisateur} et moi avons tous les deux."""
+    _visible_ou_404(db, utilisateur, id_utilisateur)
+    return social_service.titres_en_commun(db, utilisateur.id_utilisateur, id_utilisateur)
+
+
 @router.get("/{id_utilisateur}/compatibilite", response_model=Compatibilite)
 def compatibilite(
     id_utilisateur: int,
     utilisateur: Utilisateur = Depends(utilisateur_courant),
     db: Session = Depends(get_db),
 ):
-    """Compatibilité de goûts entre l'utilisateur courant et {id_utilisateur}."""
+    """Compatibilité de goûts, pour l'app jusqu'à la 1.3 : à retirer avec elle.
+
+    Un pourcentage tiré le plus souvent d'un seul titre ne disait rien. L'app
+    montre désormais les titres en commun, voir ci-dessus.
+    """
     _visible_ou_404(db, utilisateur, id_utilisateur)
     return social_service.compatibilite(db, utilisateur.id_utilisateur, id_utilisateur)
 

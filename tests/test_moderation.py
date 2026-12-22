@@ -91,8 +91,8 @@ class TestBlocage:
         id_moi = _id(db, "celian")
         client.post(f"/utilisateurs/{id_bob}/bloquer", headers=_h(jeton))
 
-        for chemin in ("", "/avis", "/series-suivies", "/compatibilite",
-                       "/abonnes", "/abonnements"):
+        for chemin in ("", "/avis", "/series-suivies", "/films-vus", "/en-commun",
+                       "/compatibilite", "/abonnes", "/abonnements"):
             reponse = client.get(f"/utilisateurs/{id_moi}{chemin}",
                                  headers=_h(jeton_bob))
             assert reponse.status_code == 404, chemin

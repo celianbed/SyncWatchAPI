@@ -83,6 +83,8 @@ def test_les_deux_pages_se_citent(client):
 
 
 def test_la_confidentialite_dit_ce_qui_sort_de_l_app(client):
-    corps = client.get("/confidentialite").text
+    corps = " ".join(client.get("/confidentialite").text.split())
     assert "Sur le web, au moyen d'un lien" in corps
-    assert "désactivée par" in corps
+    assert "désactivée par défaut" in corps
+    # le temps passé n'est montré à personne d'autre : la page ne doit pas dire le contraire
+    assert "temps total passé" not in corps and "le temps passé" not in corps

@@ -1,5 +1,5 @@
-# services/profil_service.py — ce qu'un profil met en avant : titres épinglés,
-# temps passé, genres. Sert au profil dans l'app et à sa page web partagée.
+# services/profil_service.py — ce qu'un profil met en avant : titres épinglés et
+# genres favoris. Sert au profil dans l'app et à sa page web partagée.
 from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
@@ -27,9 +27,13 @@ def epingles(db: Session, uid: int) -> Epingles:
         films=[ResultatRecherche.depuis_film(f) for _, f in lignes if f is not None])
 
 
-def vitrine(db: Session, uid: int) -> Vitrine:
-    minutes, genres = stats_service.resume(db, uid)
-    return Vitrine(minutes=minutes, genres=genres, epingles=epingles(db, uid))
+def vitrine(db: Session, uid: int, *, avec_temps: bool = False) -> Vitrine:
+    """Le haut d'un profil. Le temps passé n'est donné qu'à la personne elle-même,
+    pour son image de story : les autres voient ses goûts, pas ses heures."""
+    return Vitrine(
+        minutes=stats_service.minutes_totales(db, uid) if avec_temps else None,
+        genres=stats_service.genres_favoris(db, uid),
+        epingles=epingles(db, uid))
 
 
 def _ids(db: Session, modele, cle, references: list[int]) -> list[int] | None:

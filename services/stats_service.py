@@ -2,7 +2,7 @@
 #
 # Une requête SQL coûte environ 140 ms en prod : l'activité est donc lue en une
 # fois, agrégée par jour, et tout ce qui en découle (totaux, comparaison,
-# barres, calendrier, jours d'affilée) se calcule ici, en Python.
+# calendrier) se calcule ici, en Python.
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
@@ -11,11 +11,10 @@ from sqlalchemy import (ARRAY, Integer, case, cast, func, literal, null, select,
                         union_all)
 from sqlalchemy.orm import Session
 
-from models import (Acteur, Avis, CastingFilm, CastingSerie, Episode, Film,
-                    Genre, Saison, Serie, SuivreSerie, VisionnerEpisode,
-                    VisionnerFilm, categoriser_film, categoriser_serie)
-from schemas.stats import (ActeurRegarde, BarreActivite, GenreRegarde,
-                           JourActif, Rythme, StatsDetail, StatsNotes,
+from models import (Acteur, CastingFilm, CastingSerie, Episode, Film, Genre,
+                    Saison, Serie, VisionnerEpisode, VisionnerFilm,
+                    categoriser_film, categoriser_serie)
+from schemas.stats import (ActeurRegarde, GenreRegarde, JourActif, StatsDetail,
                            TitreRegarde)
 from services.notification_service import FUSEAU_UTILISATEURS
 
@@ -26,9 +25,6 @@ from services.notification_service import FUSEAU_UTILISATEURS
 SEUIL_RATTRAPAGE = 6
 
 SEMAINES_CALENDRIER = 26
-MAX_MOIS = 24          # au-delà, « tout » passe en barres annuelles
-MIN_MOIS = 6           # en deçà, une barre seule ne dirait rien
-MIN_COMPARABLES = 3
 NB_TITRES, NB_GENRES, NB_ACTEURS = 10, 6, 10
 NB_GENRES_PROFIL = 3
 MAX_TITRES_LISTE = 300
@@ -45,6 +41,7 @@ class _Jour:
     films: int = 0
     minutes_films: int = 0
     ids_films: set[int] = field(default_factory=set)
+    titres: set[str] = field(default_factory=set)  # sur la durée du calendrier
 
     @property
     def visionnages(self) -> int:
@@ -97,8 +94,10 @@ def _episodes_vus(uid: int):
             .where(VisionnerEpisode.id_utilisateur == uid).subquery())
 
 
-def _jours(db: Session, uid: int, type_: str) -> dict[date, _Jour]:
-    """L'activité jour par jour, à l'heure de Paris : tout l'historique, une requête."""
+def _jours(db: Session, uid: int, type_: str,
+           debut_calendrier: date) -> dict[date, _Jour]:
+    """L'activité jour par jour, à l'heure de Paris : tout l'historique, une requête.
+    Les titres vus ne sont lus que pour les jours du calendrier."""
     def jour_paris(colonne):
         return func.date(func.timezone(str(FUSEAU_UTILISATEURS), colonne))
 
@@ -114,8 +113,12 @@ def _jours(db: Session, uid: int, type_: str) -> dict[date, _Jour]:
                    func.count().filter(vus.c.rattrape).label("n_rattrapes"),
                    func.coalesce(func.sum(duree).filter(vus.c.rattrape), 0)
                    .label("minutes_rattrapees"),
-                   cast(null(), ARRAY(Integer)).label("ids"))
+                   cast(null(), ARRAY(Integer)).label("ids"),
+                   func.array_agg(Serie.titre.distinct())
+                   .filter(~vus.c.rattrape, jour >= debut_calendrier).label("titres"))
             .join(Episode, Episode.id_episode == vus.c.id_episode)
+            .join(Saison, Saison.id_saison == Episode.id_saison)
+            .join(Serie, Serie.id_serie == Saison.id_serie)
             .group_by(jour))
     if type_ != "serie":
         jour = jour_paris(VisionnerFilm.date_visionnage)
@@ -125,7 +128,9 @@ def _jours(db: Session, uid: int, type_: str) -> dict[date, _Jour]:
                    func.coalesce(func.sum(Film.duree), 0).label("minutes"),
                    literal(0).label("n_rattrapes"),
                    literal(0).label("minutes_rattrapees"),
-                   func.array_agg(VisionnerFilm.id_film).label("ids"))
+                   func.array_agg(VisionnerFilm.id_film).label("ids"),
+                   func.array_agg(Film.titre.distinct())
+                   .filter(jour >= debut_calendrier).label("titres"))
             .join(Film, Film.id_film == VisionnerFilm.id_film)
             .where(VisionnerFilm.id_utilisateur == uid)
             .group_by(jour))
@@ -133,6 +138,7 @@ def _jours(db: Session, uid: int, type_: str) -> dict[date, _Jour]:
     jours: dict[date, _Jour] = defaultdict(_Jour)
     for ligne in db.execute(union_all(*requetes)):
         j = jours[ligne.jour]
+        j.titres.update(ligne.titres or ())
         if ligne.est_film:
             j.films, j.minutes_films = ligne.n, ligne.minutes
             j.ids_films = set(ligne.ids)
@@ -143,67 +149,11 @@ def _jours(db: Session, uid: int, type_: str) -> dict[date, _Jour]:
     return dict(jours)
 
 
-def _barres(jours: dict[date, _Jour], periode: str, debut: date | None,
-            aujourdhui: date) -> tuple[str, list[BarreActivite]]:
-    """Le graphique d'activité, trous compris : un jour sans rien est une barre à 0."""
-    if periode in ("7j", "30j"):
-        unite, cle = "jour", lambda j: j
-        debuts = [debut + timedelta(days=i) for i in range((aujourdhui - debut).days + 1)]
-    else:
-        ce_mois = aujourdhui.replace(day=1)
-        if periode == "12m":
-            premier = debut
-        else:
-            actifs = [j for j, v in jours.items() if v.visionnages]
-            if not actifs:
-                return "mois", []
-            premier = min(min(actifs).replace(day=1), _plus_mois(ce_mois, 1 - MIN_MOIS))
-        nb_mois = (ce_mois.year - premier.year) * 12 + ce_mois.month - premier.month + 1
-        if nb_mois <= MAX_MOIS:
-            unite, cle = "mois", lambda j: j.replace(day=1)
-            debuts = [_plus_mois(premier, i) for i in range(nb_mois)]
-        else:
-            unite, cle = "annee", lambda j: date(j.year, 1, 1)
-            debuts = [date(a, 1, 1) for a in range(premier.year, aujourdhui.year + 1)]
-
-    sommes = {d: [0, 0, 0] for d in debuts}
-    for jour, v in jours.items():
-        if (somme := sommes.get(cle(jour))) is not None:
-            somme[0] += v.episodes
-            somme[1] += v.films
-            somme[2] += v.minutes
-    return unite, [BarreActivite(debut=d, episodes=e, films=f, minutes=m)
-                   for d, (e, f, m) in sommes.items()]
-
-
-def _rythme(jours: dict[date, _Jour], aujourdhui: date) -> Rythme:
-    actifs = sorted(j for j, v in jours.items() if v.visionnages)
-    record = suite = 0
-    precedent = None
-    for jour in actifs:
-        suite = suite + 1 if precedent and (jour - precedent).days == 1 else 1
-        record = max(record, suite)
-        precedent = jour
-    # la série tient encore si on n'a simplement pas (encore) regardé aujourd'hui
-    en_cours = suite if precedent and (aujourdhui - precedent).days <= 1 else 0
-
-    def en_jour(jour: date) -> JourActif:
-        return JourActif(jour=jour, visionnages=jours[jour].visionnages,
-                         minutes=jours[jour].minutes)
-
-    limite = aujourdhui - timedelta(weeks=SEMAINES_CALENDRIER)
-    meilleur = max(actifs, key=lambda j: (jours[j].minutes, j), default=None)
-    return Rythme(
-        jours_consecutifs=en_cours, record_consecutifs=record,
-        meilleur_jour=en_jour(meilleur) if meilleur else None,
-        calendrier=[en_jour(j) for j in actifs if j > limite])
-
-
-def _jour_prefere(jours: dict[date, _Jour]) -> int | None:
-    minutes = [0] * 7
-    for jour, v in jours.items():
-        minutes[jour.weekday()] += v.minutes
-    return minutes.index(max(minutes)) + 1 if any(minutes) else None
+def _calendrier(jours: dict[date, _Jour], debut: date) -> list[JourActif]:
+    """Les jours où quelque chose a été vu, du plus ancien au plus récent."""
+    return [JourActif(jour=jour, visionnages=v.visionnages, minutes=v.minutes,
+                      titres=sorted(v.titres))
+            for jour, v in sorted(jours.items()) if jour >= debut and v.visionnages]
 
 
 def _titres_vus(uid: int, type_: str, debut: date | None):
@@ -284,8 +234,8 @@ def _titres(db: Session, series, films, limite: int = NB_TITRES,
         for l in lignes]
 
 
-def _genres(db: Session, series, films, minutes_totales: int,
-            limite: int = NB_GENRES) -> list[GenreRegarde]:
+def _requete_genres(series, films, limite: int):
+    """Les genres où l'on passe le plus de temps, avec ce temps."""
     parties = []
     if series is not None:
         parties.append(select(categoriser_serie.c.id_genre, series.c.minutes)
@@ -295,14 +245,16 @@ def _genres(db: Session, series, films, minutes_totales: int,
                        .join(films, films.c.id_film == categoriser_film.c.id_film))
     t = union_all(*parties).subquery()
     minutes = func.sum(t.c.minutes)
-    lignes = db.execute(
-        select(Genre.id_genre, Genre.libelle, minutes.label("minutes"))
-        .join(t, t.c.id_genre == Genre.id_genre)
-        .group_by(Genre.id_genre).having(minutes > 0)
-        .order_by(minutes.desc(), Genre.libelle).limit(limite))
+    return (select(Genre.id_genre, Genre.libelle, minutes.label("minutes"))
+            .join(t, t.c.id_genre == Genre.id_genre)
+            .group_by(Genre.id_genre).having(minutes > 0)
+            .order_by(minutes.desc(), Genre.libelle).limit(limite))
+
+
+def _genres(db: Session, series, films, minutes_totales: int) -> list[GenreRegarde]:
     return [GenreRegarde(id_genre=l.id_genre, libelle=l.libelle, minutes=l.minutes,
                          part=round(100 * l.minutes / minutes_totales))
-            for l in lignes]
+            for l in db.execute(_requete_genres(series, films, NB_GENRES))]
 
 
 def _acteurs(db: Session, series, films) -> list[ActeurRegarde]:
@@ -326,46 +278,6 @@ def _acteurs(db: Session, series, films) -> list[ActeurRegarde]:
                           titres=l.titres) for l in lignes]
 
 
-def _notes(db: Session, uid: int, type_: str, debut: date | None) -> StatsNotes:
-    # une note d'épisode compte dans la répartition, mais n'a pas d'équivalent TMDB
-    note_tmdb = func.nullif(func.coalesce(Serie.note_moyenne_tmdb,
-                                          Film.note_moyenne_tmdb), 0)
-    requete = (
-        select(Avis.note, func.count().label("n"),
-               func.count(note_tmdb).label("comparables"),
-               func.coalesce(func.sum(Avis.note - note_tmdb), 0).label("ecart"))
-        .outerjoin(Serie, Serie.id_serie == Avis.id_serie)
-        .outerjoin(Film, Film.id_film == Avis.id_film)
-        .where(Avis.id_utilisateur == uid, Avis.note.is_not(None))
-        .group_by(Avis.note))
-    if type_ == "film":
-        requete = requete.where(Avis.id_film.is_not(None))
-    elif type_ == "serie":
-        requete = requete.where(Avis.id_film.is_(None))
-    if debut is not None:
-        requete = requete.where(Avis.date_creation >= _minuit(debut))
-
-    repartition, comparables, ecart = [0] * 10, 0, 0.0
-    for ligne in db.execute(requete):
-        repartition[ligne.note - 1] = ligne.n
-        comparables += ligne.comparables
-        ecart += float(ligne.ecart)
-    total = sum(repartition)
-    somme = sum(note * n for note, n in enumerate(repartition, start=1))
-    return StatsNotes(
-        repartition=repartition, total=total,
-        moyenne=round(somme / total, 1) if total else None,
-        ecart_tmdb=(round(ecart / comparables, 1)
-                    if comparables >= MIN_COMPARABLES else None))
-
-
-def _statuts(db: Session, uid: int) -> dict[str, int]:
-    return dict(db.execute(
-        select(SuivreSerie.statut_suivi, func.count())
-        .where(SuivreSerie.id_utilisateur == uid)
-        .group_by(SuivreSerie.statut_suivi)).tuples().all())
-
-
 def titres(db: Session, uid: int, periode: str, type_: str,
            id_genre: int | None, id_acteur: int | None) -> list[TitreRegarde]:
     """Les titres derrière un genre ou un acteur des stats, mêmes filtres que
@@ -375,21 +287,26 @@ def titres(db: Session, uid: int, periode: str, type_: str,
     return _titres(db, series_vues, films_vus, MAX_TITRES_LISTE, id_genre, id_acteur)[1]
 
 
-def resume(db: Session, uid: int) -> tuple[int, list[GenreRegarde]]:
-    """(temps total en minutes, genres les plus regardés) pour un profil."""
+def genres_favoris(db: Session, uid: int) -> list[str]:
+    """Les genres les plus regardés, pour un profil."""
     series, films = _titres_vus(uid, "tout", None)
-    minutes = db.scalar(select(
+    return [l.libelle for l in db.execute(
+        _requete_genres(series, films, NB_GENRES_PROFIL))]
+
+
+def minutes_totales(db: Session, uid: int) -> int:
+    """Tout le temps passé devant ses séries et ses films, depuis le début."""
+    series, films = _titres_vus(uid, "tout", None)
+    return db.scalar(select(
         select(func.coalesce(func.sum(series.c.minutes), 0)).scalar_subquery()
         + select(func.coalesce(func.sum(films.c.minutes), 0)).scalar_subquery()))
-    if not minutes:
-        return 0, []
-    return minutes, _genres(db, series, films, minutes, limite=NB_GENRES_PROFIL)
 
 
 def detail(db: Session, uid: int, periode: str, type_: str) -> StatsDetail:
     aujourdhui = _aujourdhui()
     debut, debut_avant, fin_avant = _bornes(periode, aujourdhui)
-    jours = _jours(db, uid, type_)
+    debut_calendrier = aujourdhui - timedelta(days=7 * SEMAINES_CALENDRIER - 1)
+    jours = _jours(db, uid, type_, debut_calendrier)
 
     choisis = {j: v for j, v in jours.items() if debut is None or j >= debut}
     episodes = sum(v.episodes for v in choisis.values())
@@ -402,7 +319,6 @@ def detail(db: Session, uid: int, periode: str, type_: str) -> StatsDetail:
 
     series_vues, films_vus = _titres_vus(uid, type_, debut)
     nb_series, titres = _titres(db, series_vues, films_vus)
-    unite, activite = _barres(jours, periode, debut, aujourdhui)
     return StatsDetail(
         minutes=minutes,
         minutes_precedentes=None if debut is None else sum(
@@ -411,11 +327,7 @@ def detail(db: Session, uid: int, periode: str, type_: str) -> StatsDetail:
         films=len(set().union(*(v.ids_films for v in choisis.values()))),
         series=nb_series,
         episodes_rattrapes=rattrapes,
-        unite=unite, activite=activite,
-        jour_prefere=_jour_prefere(choisis),
-        rythme=_rythme(jours, aujourdhui),
         titres=titres,
+        calendrier=_calendrier(jours, debut_calendrier),
         genres=_genres(db, series_vues, films_vus, minutes),
-        acteurs=_acteurs(db, series_vues, films_vus),
-        notes=_notes(db, uid, type_, debut),
-        statuts={} if type_ == "film" else _statuts(db, uid))
+        acteurs=_acteurs(db, series_vues, films_vus))

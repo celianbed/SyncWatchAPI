@@ -38,7 +38,7 @@ class ProgressionAmi(BaseModel):
 
 
 class Compatibilite(BaseModel):
-    """Score de compatibilité de goûts entre l'utilisateur courant et un autre."""
+    """Score de compatibilité de goûts, pour l'app jusqu'à la 1.3."""
 
     pourcentage: int  # 0..100
     titres_communs: int
@@ -69,4 +69,5 @@ class ProfilPublic(BaseModel):
     nb_films: int
     est_abonne: bool
     me_suit: bool
-    vitrine: Vitrine  # titres épinglés, temps passé, genres
+    titres_en_commun: int  # la liste : GET /utilisateurs/{id}/en-commun
+    vitrine: Vitrine  # titres épinglés et genres favoris

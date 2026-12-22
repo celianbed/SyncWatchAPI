@@ -26,9 +26,8 @@ class Historique:
     def __init__(self, db, uid):
         self.db, self.uid, self._ref = db, uid, count(90_000)
 
-    def serie(self, titre="Série", episodes=1, duree=50, genres=(), note=None,
-              statut="en_cours"):
-        s = Serie(reference_tmdb=next(self._ref), titre=titre, note_moyenne_tmdb=note)
+    def serie(self, titre="Série", episodes=1, duree=50, genres=()):
+        s = Serie(reference_tmdb=next(self._ref), titre=titre)
         s.genres = [self._genre(g) for g in genres]
         saison = Saison(reference_tmdb=next(self._ref), num_saison=1)
         saison.episodes = [Episode(reference_tmdb=next(self._ref), num_episode=i + 1,
@@ -37,13 +36,12 @@ class Historique:
         self.db.add(s)
         self.db.flush()
         self.db.add(SuivreSerie(id_utilisateur=self.uid, id_serie=s.id_serie,
-                                statut_suivi=statut))
+                                statut_suivi="en_cours"))
         self.db.flush()
         return s
 
-    def film(self, titre="Film", duree=120, genres=(), note=None):
-        f = Film(reference_tmdb=next(self._ref), titre=titre, duree=duree,
-                 note_moyenne_tmdb=note)
+    def film(self, titre="Film", duree=120, genres=()):
+        f = Film(reference_tmdb=next(self._ref), titre=titre, duree=duree)
         f.genres = [self._genre(g) for g in genres]
         self.db.add(f)
         self.db.flush()
@@ -75,11 +73,8 @@ class Historique:
             date_visionnage=datetime(le.year, le.month, le.day, 21, tzinfo=PARIS)))
         self.db.flush()
 
-    def note(self, note, serie=None, film=None, episode=None):
-        self.db.add(Avis(id_utilisateur=self.uid, note=note,
-                         id_serie=serie and serie.id_serie,
-                         id_film=film and film.id_film,
-                         id_episode=episode and episode.id_episode))
+    def note(self, note, serie):
+        self.db.add(Avis(id_utilisateur=self.uid, note=note, id_serie=serie.id_serie))
         self.db.flush()
 
 
@@ -109,11 +104,7 @@ def test_compte_vierge(detail):
     for periode in ("7j", "30j", "12m", "tout"):
         d = detail(periode)
         assert (d["minutes"], d["episodes"], d["films"], d["series"]) == (0, 0, 0, 0)
-        assert d["titres"] == d["genres"] == d["acteurs"] == []
-        assert d["jour_prefere"] is None
-        assert d["rythme"]["meilleur_jour"] is None
-        assert d["notes"] == {"repartition": [0] * 10, "total": 0,
-                              "moyenne": None, "ecart_tmdb": None}
+        assert d["titres"] == d["calendrier"] == d["genres"] == d["acteurs"] == []
 
 
 def test_la_periode_borne_tout_l_ecran(h, detail):
@@ -137,7 +128,8 @@ def test_le_type_filtre_tout_l_ecran(h, detail):
     assert (films["episodes"], films["films"], films["minutes"]) == (0, 1, 120)
     assert [g["libelle"] for g in series["genres"]] == ["Drame"]
     assert [g["libelle"] for g in films["genres"]] == ["Crime"]
-    assert films["statuts"] == {} and series["statuts"] == {"en_cours": 1}
+    assert [j["titres"] for j in series["calendrier"]] == [["S"]]
+    assert [j["titres"] for j in films["calendrier"]] == [["F"]]
     assert detail()["minutes"] == 170
 
 
@@ -165,7 +157,7 @@ def test_tout_retombe_sur_les_totaux_du_profil(h, detail, client_connecte):
 def test_une_soiree_apres_minuit_compte_au_jour_de_paris(h, detail):
     """00 h 30 à Paris est encore la veille en UTC, le fuseau de la base."""
     h.vu(h.serie(), 1, le=datetime(2026, 12, 22, 0, 30, tzinfo=PARIS))
-    assert detail("7j")["activite"][-1]["episodes"] == 1
+    assert [j["jour"] for j in detail("7j")["calendrier"]] == ["2026-12-22"]
 
 
 # --- rattrapages ------------------------------------------------------------
@@ -179,12 +171,13 @@ def test_un_rattrapage_n_est_pas_un_marathon(h, detail):
     assert semaine["episodes"] == 1 and semaine["minutes"] == 50
     assert semaine["episodes_rattrapes"] == 60
     assert [t["titre"] for t in semaine["titres"]] == ["Regardée"]
-    assert semaine["rythme"]["meilleur_jour"]["visionnages"] == 1
 
     tout = detail("tout")
     assert tout["episodes"] == 61
     assert tout["titres"][0]["titre"] == "Rattrapée"
-    assert sum(b["episodes"] for b in tout["activite"]) == 1
+    for d in (semaine, tout):
+        assert [(j["visionnages"], j["titres"]) for j in d["calendrier"]] == [
+            (1, ["Regardée"])]
 
 
 def test_quelques_episodes_coches_d_un_coup_restent_une_soiree(h, detail):
@@ -193,52 +186,23 @@ def test_quelques_episodes_coches_d_un_coup_restent_une_soiree(h, detail):
     assert (d["episodes"], d["episodes_rattrapes"]) == (6, 0)
 
 
-# --- activité et rythme -----------------------------------------------------
+# --- calendrier -------------------------------------------------------------
 
-def test_les_barres_couvrent_la_periode_trous_compris(h, detail):
-    h.vu(h.serie(), 1, le=il_y_a(3))
-    semaine, mois, annee = detail("7j"), detail("30j"), detail("12m")
-    assert semaine["unite"] == "jour" and len(semaine["activite"]) == 7
-    assert [b["episodes"] for b in semaine["activite"]] == [0, 0, 0, 1, 0, 0, 0]
-    assert len(mois["activite"]) == 30
-    assert annee["unite"] == "mois" and len(annee["activite"]) == 12
-    assert annee["activite"][0]["debut"] == "2026-01-01"
-    assert annee["activite"][-1]["debut"] == "2026-12-01"
+def test_un_jour_dit_ce_qui_a_ete_vu(h, detail):
+    h.vu(h.serie("Lost", episodes=2), 1, 2)
+    h.film_vu(h.film("Heat"))
+    assert detail()["calendrier"] == [{
+        "jour": "2026-12-22", "visionnages": 3, "minutes": 2 * 50 + 120,
+        "titres": ["Heat", "Lost"]}]
 
 
-def test_tout_passe_en_annees_quand_l_historique_est_long(h, detail):
-    s = h.serie(episodes=2)
-    h.vu(s, 1, le=il_y_a(10))
-    court = detail("tout")
-    assert court["unite"] == "mois" and len(court["activite"]) == 6
-    h.vu(s, 2, le=date(2023, 5, 1))
-    long = detail("tout")
-    assert long["unite"] == "annee"
-    assert [(b["debut"][:4], b["episodes"]) for b in long["activite"]] == [
-        ("2023", 1), ("2024", 0), ("2025", 0), ("2026", 1)]
-
-
-def test_jours_d_affilee(h, detail):
-    s = h.serie(episodes=7)
-    for numero, jours in enumerate((1, 2, 3, 10, 11, 12, 13), start=1):
-        h.vu(s, numero, le=il_y_a(jours))
-    rythme = detail()["rythme"]
-    # rien vu aujourd'hui, mais la journée n'est pas finie : la série tient
-    assert (rythme["jours_consecutifs"], rythme["record_consecutifs"]) == (3, 4)
-    assert len(rythme["calendrier"]) == 7
-
-
-def test_la_serie_de_jours_tombe_apres_un_jour_manque(h, detail):
-    h.vu(h.serie(), 1, le=il_y_a(2))
-    rythme = detail()["rythme"]
-    assert (rythme["jours_consecutifs"], rythme["record_consecutifs"]) == (0, 1)
-
-
-def test_jour_prefere(h, detail):
+def test_le_calendrier_montre_six_mois_quelle_que_soit_la_periode(h, detail):
     s = h.serie(episodes=3)
-    h.vu(s, 1, 2, le=date(2026, 12, 20))  # dimanche
-    h.vu(s, 3, le=date(2026, 12, 21))
-    assert detail("7j")["jour_prefere"] == 7
+    for numero, jours in enumerate((0, 181, 182), start=1):  # 26 semaines, puis trop vieux
+        h.vu(s, numero, le=il_y_a(jours))
+    for periode in ("7j", "30j", "12m", "tout"):
+        assert [j["jour"] for j in detail(periode)["calendrier"]] == [
+            str(il_y_a(181)), str(AUJOURDHUI)], periode
 
 
 # --- goûts ------------------------------------------------------------------
@@ -262,23 +226,6 @@ def test_acteurs_vus_dans_plusieurs_titres(h, detail, db):
     assert [(a["nom"], a["titres"]) for a in detail()["acteurs"]] == [("Partout", 2)]
 
 
-def test_notes_et_severite_face_a_tmdb(h, detail):
-    for note, tmdb in ((6, 8.0), (7, 8.0), (8, 8.0)):
-        h.note(note, film=h.film(note=tmdb))
-    h.note(10, episode=h.serie().saisons[0].episodes[0])  # sans équivalent TMDB
-    notes = detail()["notes"]
-    assert notes["repartition"] == [0, 0, 0, 0, 0, 1, 1, 1, 0, 1]
-    assert (notes["total"], notes["ecart_tmdb"]) == (4, -1.0)
-    assert notes["moyenne"] == 7.8
-    assert detail(type="serie")["notes"]["total"] == 1
-
-
-def test_pas_de_severite_sur_trop_peu_de_notes(h, detail):
-    h.note(2, film=h.film(note=9.0))
-    h.note(9, film=h.film(note=0))  # 0 = pas de note TMDB, pas un film nul
-    assert detail()["notes"]["ecart_tmdb"] is None
-
-
 # --- garde-fous -------------------------------------------------------------
 
 def test_les_visionnages_des_autres_n_y_sont_pas(h, detail, db, inscrire):
@@ -287,10 +234,9 @@ def test_les_visionnages_des_autres_n_y_sont_pas(h, detail, db, inscrire):
     s, moi = h.serie(genres=["Drame"]), h.uid
     h.uid = id_bob
     h.vu(s, 1)
-    h.note(9, serie=s)
     h.uid = moi
     d = detail("tout")
-    assert (d["minutes"], d["series"], d["genres"], d["notes"]["total"]) == (0, 0, [], 0)
+    assert (d["minutes"], d["series"], d["genres"], d["calendrier"]) == (0, 0, [], [])
 
 
 def test_filtres_inconnus_refuses(client_connecte):
@@ -320,7 +266,7 @@ def test_nombre_de_requetes_constant(h, detail, db):
     for i in range(5):
         h.vu(h.serie(f"S{i}", episodes=3, genres=[f"G{i}"]), 1, 2, 3, le=il_y_a(i))
         h.film_vu(h.film(f"F{i}"), le=il_y_a(i))
-    assert compter() == vide <= 7  # l'utilisateur, puis six pour l'écran
+    assert compter() == vide <= 5  # l'utilisateur, puis quatre pour l'écran
 
 
 class TestTitresDUnGenreOuDUnActeur:

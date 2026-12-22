@@ -107,30 +107,67 @@ class TestVitrine:
         h.film_vu(h.film("F", duree=120, genres=["Action", "Comédie"]))
         vitrine = client_connecte.get(f"/utilisateurs/{h.uid}").json()["vitrine"]
         assert vitrine["minutes"] == 220
-        assert [g["libelle"] for g in vitrine["genres"]] == ["Action", "Comédie", "Crime"]
+        assert vitrine["genres"] == ["Action", "Comédie", "Crime"]
 
     def test_le_temps_est_celui_de_stats(self, client_connecte, h):
         h.vu(h.serie("S", episodes=10, duree=50), *range(1, 11), d_un_coup=True)
         vitrine = client_connecte.get(f"/utilisateurs/{h.uid}").json()["vitrine"]
         assert vitrine["minutes"] == client_connecte.get("/stats").json()["minutes_totales"] == 500
 
+    def test_les_autres_voient_les_gouts_pas_les_heures(self, client_connecte, h, bob):
+        h.uid = bob
+        h.vu(h.serie("S", genres=["Drame"]), 1)
+        vitrine = client_connecte.get(f"/utilisateurs/{bob}").json()["vitrine"]
+        # le temps d'un genre et sa part suffiraient à retrouver le total
+        assert vitrine == {"minutes": None, "genres": ["Drame"],
+                           "epingles": {"series": [], "films": []}}
+
     def test_compte_neuf(self, client_connecte, h):
         vitrine = client_connecte.get(f"/utilisateurs/{h.uid}").json()["vitrine"]
         assert vitrine == {"minutes": 0, "genres": [], "epingles": {"series": [], "films": []}}
 
-    def test_le_profil_tient_en_peu_de_requetes(self, client_connecte, db, h, bob):
+    def test_la_fiche_d_un_membre_tient_en_peu_de_requetes(self, client_connecte, db, h, bob):
         """Chaque requête coûte ~140 ms en prod : il y en avait dix, sans la vitrine."""
+        h.uid = bob
         h.vu(h.serie("S", genres=["Drame"]), 1)
         requetes = []
         moteur = db.get_bind()
         ecoute = lambda *a: requetes.append(a[2])  # noqa: E731
         event.listen(moteur, "before_cursor_execute", ecoute)
         try:
-            client_connecte.get(f"/utilisateurs/{h.uid}")
+            client_connecte.get(f"/utilisateurs/{bob}")
         finally:
             event.remove(moteur, "before_cursor_execute", ecoute)
         selections = [q for q in requetes if q.lstrip().upper().startswith(("SELECT", "WITH"))]
-        assert len(selections) <= 8, "\n\n".join(selections)
+        # moi, elle, le blocage, les masqués, les compteurs, les genres, les épinglés
+        assert len(selections) <= 7, "\n\n".join(selections)
+
+
+class TestTitresEnCommun:
+    def test_series_suivies_et_films_vus_par_les_deux(self, client_connecte, db, h, bob):
+        lost, dark, seul = h.serie("Lost"), h.serie("Dark"), h.serie("À moi")
+        heat, a_voir = h.film("Heat"), h.film("À voir")
+        db.add_all([SuivreSerie(id_utilisateur=bob, id_serie=s.id_serie, statut_suivi="a_voir")
+                    for s in (lost, dark)])
+        # mis de côté par les deux, mais vu par personne : sa liste « À voir »
+        # n'est pas publique
+        db.add_all([SuivreFilm(id_utilisateur=u, id_film=a_voir.id_film, statut="a_voir")
+                    for u in (h.uid, bob)])
+        h.film_vu(heat)
+        h.uid = bob
+        h.film_vu(heat, le=date(2026, 12, 1))
+        h.film_vu(heat, le=date(2026, 12, 2))  # revu : un seul titre
+
+        titres = client_connecte.get(f"/utilisateurs/{bob}/en-commun").json()
+        assert [(t["type"], t["titre"]) for t in titres] == [
+            ("serie", "Dark"), ("serie", "Lost"), ("film", "Heat")]
+        assert client_connecte.get(f"/utilisateurs/{bob}").json()["titres_en_commun"] == 3
+        assert seul.titre not in [t["titre"] for t in titres]
+
+    def test_rien_en_commun(self, client_connecte, h, bob):
+        h.serie("Lost")
+        assert client_connecte.get(f"/utilisateurs/{bob}/en-commun").json() == []
+        assert client_connecte.get(f"/utilisateurs/{bob}").json()["titres_en_commun"] == 0
 
 
 class TestParPseudo:

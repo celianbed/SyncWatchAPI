@@ -1,10 +1,11 @@
 # services/social_service.py — logique du graphe social (abonnements / amitié).
-from sqlalchemy import exists, func, select
+from sqlalchemy import exists, func, intersect, select
 from sqlalchemy.orm import Session
 
 from models import (Abonnement, Avis, Episode, Film, Saison, Serie,
                        SuivreFilm, SuivreSerie, Utilisateur, VisionnerEpisode,
                        VisionnerFilm)
+from schemas.recherche import ResultatRecherche
 from services import moderation_service, profil_service
 
 
@@ -251,6 +252,27 @@ def fil_activite(db: Session, uid: int, limite: int = 40) -> list[dict]:
     return evenements[:limite]
 
 
+def _en_commun(modele, cle, uid: int, cid: int):
+    """Les ids que les deux personnes ont, chacun une fois."""
+    return intersect(select(cle).where(modele.id_utilisateur == uid),
+                     select(cle).where(modele.id_utilisateur == cid))
+
+
+def titres_en_commun(db: Session, uid: int, cid: int) -> list[ResultatRecherche]:
+    """Les séries suivies et les films vus par les deux : rien que leurs profils ne
+    montrent déjà. Un film seulement mis « À voir » n'y est pas."""
+    series = db.scalars(
+        select(Serie).where(Serie.id_serie.in_(
+            _en_commun(SuivreSerie, SuivreSerie.id_serie, uid, cid)))
+        .order_by(Serie.titre))
+    films = db.scalars(
+        select(Film).where(Film.id_film.in_(
+            _en_commun(VisionnerFilm, VisionnerFilm.id_film, uid, cid)))
+        .order_by(Film.titre))
+    return ([ResultatRecherche.depuis_serie(s) for s in series]
+            + [ResultatRecherche.depuis_film(f) for f in films])
+
+
 def profil_detaille(db: Session, uid_courant: int, cible: Utilisateur) -> dict:
     """Profil public détaillé (compteurs, relation, vitrine).
 
@@ -264,6 +286,10 @@ def profil_detaille(db: Session, uid_courant: int, cible: Utilisateur) -> dict:
 
     def nombre(quoi, *conditions):
         return select(func.count(quoi)).where(*conditions).scalar_subquery()
+
+    def nombre_en_commun(modele, cle):
+        return select(func.count()).select_from(
+            _en_commun(modele, cle, uid_courant, cid).subquery()).scalar_subquery()
 
     compteurs = db.execute(select(
         nombre(Abonnement.id_suiveur, Abonnement.id_suivi == cid,
@@ -279,6 +305,9 @@ def profil_detaille(db: Session, uid_courant: int, cible: Utilisateur) -> dict:
                        Abonnement.id_suivi == cid).label("est_abonne"),
         exists().where(Abonnement.id_suiveur == cid,
                        Abonnement.id_suivi == uid_courant).label("me_suit"),
+        (nombre_en_commun(SuivreSerie, SuivreSerie.id_serie)
+         + nombre_en_commun(VisionnerFilm, VisionnerFilm.id_film))
+        .label("titres_en_commun"),
     )).one()
     return {
         "id_utilisateur": cid,
@@ -286,5 +315,5 @@ def profil_detaille(db: Session, uid_courant: int, cible: Utilisateur) -> dict:
         "avatar": cible.avatar,
         "date_inscription": cible.date_inscription,
         **compteurs._mapping,
-        "vitrine": profil_service.vitrine(db, cid),
+        "vitrine": profil_service.vitrine(db, cid, avec_temps=cid == uid_courant),
     }

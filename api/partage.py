@@ -46,15 +46,6 @@ ENTETES = {
 }
 
 
-def _duree(minutes: int) -> str:
-    """Comme dans l'app : « 45 min », « 3 h 09 », « 9 j 13 h »."""
-    if minutes < 60:
-        return f"{minutes} min"
-    if minutes < 24 * 60:
-        return f"{minutes // 60} h {minutes % 60:02d}"
-    return f"{minutes // 1440} j {minutes % 1440 // 60} h"
-
-
 def _accord(nombre: int, mot: str) -> str:
     # « série » et « film » : un « s » suffit
     return f"{nombre} {mot}{'s' if nombre > 1 else ''}"
@@ -156,16 +147,12 @@ def page_profil(request: Request, pseudo: str, i: str = "",
         .where(VisionnerFilm.id_utilisateur == uid).scalar_subquery())).one()
 
     compteurs = f"{_accord(nb_series, 'série')} · {_accord(nb_films, 'film')}"
-    temps = _duree(vitrine.minutes)
     morceaux = [_avatar(personne)]
     if invitation:
         morceaux.append('<p class="surtitre">Invitation de</p>')
     morceaux.append(f"<h1>{html.escape(personne.pseudo)}</h1>")
     morceaux.append(f'<p class="doux">{compteurs}</p>')
-    if vitrine.minutes:
-        morceaux.append(f'<p class="temps">{temps}</p>'
-                        '<p class="doux">devant l\'écran</p>')
-    morceaux.append(_genres([g.libelle for g in vitrine.genres]))
+    morceaux.append(_genres(vitrine.genres))
     if vitrine.epingles.series:
         morceaux.append("<h2>Séries préférées</h2>" + _affiches(vitrine.epingles.series))
     if vitrine.epingles.films:
@@ -176,8 +163,7 @@ def page_profil(request: Request, pseudo: str, i: str = "",
         titre=(f"{personne.pseudo} t'invite sur SyncWatch" if invitation
                else f"{personne.pseudo} sur SyncWatch"),
         corps="".join(morceaux),
-        description=(f"{compteurs} · {temps} devant l'écran" if vitrine.minutes
-                     else compteurs),
+        description=compteurs,
         image=personne.avatar,
         note=f"Une fois l'app installée, rouvre ce lien pour retrouver {personne.pseudo}.")
 

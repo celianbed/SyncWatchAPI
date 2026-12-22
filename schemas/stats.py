@@ -26,28 +26,13 @@ PeriodeFiltre = Literal["7j", "30j", "12m", "tout"]
 TypeFiltre = Literal["tout", "serie", "film"]
 
 
-class BarreActivite(BaseModel):
-    """Une barre du graphique : un jour, un mois ou une année (voir `unite`)."""
-
-    debut: date
-    episodes: int
-    films: int
-    minutes: int
-
-
 class JourActif(BaseModel):
+    """Une case du calendrier d'activité."""
+
     jour: date
     visionnages: int
     minutes: int
-
-
-class Rythme(BaseModel):
-    """Régularité, sur tout l'historique : ne dépend pas de la période choisie."""
-
-    jours_consecutifs: int  # série en cours : finit aujourd'hui ou hier
-    record_consecutifs: int
-    meilleur_jour: JourActif | None
-    calendrier: list[JourActif]  # jours actifs des 26 dernières semaines
+    titres: list[str]  # ce qui a été vu ce jour-là, chaque titre une fois
 
 
 class TitreRegarde(BaseModel):
@@ -75,15 +60,6 @@ class ActeurRegarde(BaseModel):
     titres: int
 
 
-class StatsNotes(BaseModel):
-    repartition: list[int]  # 10 valeurs : nombre de notes à 1, à 2… à 10
-    total: int
-    moyenne: float | None
-    # Ta note moins celle de TMDB, en moyenne. Négatif = plus sévère.
-    # None sous 3 titres comparables : une seule note n'est pas une tendance.
-    ecart_tmdb: float | None
-
-
 class StatsDetail(BaseModel):
     """L'écran Statistiques en un appel, selon la période et le type choisis."""
 
@@ -92,15 +68,10 @@ class StatsDetail(BaseModel):
     episodes: int
     films: int  # films distincts : un film revu ne compte qu'une fois
     series: int  # séries dont au moins un épisode a été vu
-    # Épisodes cochés d'un coup (« J'en suis là », saison entière) : absents des
-    # graphiques d'activité, et des totaux dès qu'une période est choisie.
+    # Épisodes cochés d'un coup (« J'en suis là », saison entière) : absents du
+    # calendrier, et des totaux dès qu'une période est choisie.
     episodes_rattrapes: int
-    unite: Literal["jour", "mois", "annee"]
-    activite: list[BarreActivite]
-    jour_prefere: int | None  # 1 = lundi … 7 = dimanche
-    rythme: Rythme
     titres: list[TitreRegarde]
+    calendrier: list[JourActif]  # jours actifs des 26 dernières semaines, toujours
     genres: list[GenreRegarde]
     acteurs: list[ActeurRegarde]
-    notes: StatsNotes
-    statuts: dict[str, int]  # {statut de suivi: nombre de séries} ; vide pour les films

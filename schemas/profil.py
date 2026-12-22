@@ -5,7 +5,6 @@ from pydantic import AfterValidator, BaseModel, Field
 
 from models.epingle import MAX_EPINGLES
 from schemas.recherche import ResultatRecherche
-from schemas.stats import GenreRegarde
 
 
 def _sans_doublon(references: list[int]) -> list[int]:
@@ -31,8 +30,8 @@ class Epingles(BaseModel):
 
 
 class Vitrine(BaseModel):
-    minutes: int
-    genres: list[GenreRegarde]
+    minutes: int | None  # temps passé : seulement sur son propre profil
+    genres: list[str]
     epingles: Epingles
 
 
