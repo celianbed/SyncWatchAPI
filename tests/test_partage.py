@@ -1,14 +1,18 @@
 # tests/test_partage.py — pages web des liens partagés : ce qu'elles montrent, et
 # surtout ce qu'elles ne montrent pas à quelqu'un sans compte.
 import html
+import io
+import re
 
+import httpx
 import pytest
+from PIL import Image
 from pydantic import ValidationError
 from sqlalchemy import select
 
 from core.config import Settings, settings
-from models import Collection, ElementCollection, Utilisateur
-from services import partage_service
+from models import Abonnement, Avis, Collection, ElementCollection, Utilisateur
+from services import image_profil, partage_service
 from tests.test_stats_detail import Historique
 
 
@@ -100,15 +104,14 @@ class TestProfil:
                         "syncwatch://u/celian", "not endorsed or certified by TMDB"):
             assert attendu in r.text, attendu
 
-    def test_jamais_l_adresse_ni_les_avis_ni_le_temps_passe(self, client, db, moi, h):
+    def test_jamais_l_adresse_ni_les_series_suivies_ni_le_temps_passe(self, client, db, moi, h):
         serie = h.serie("Lost", duree=60)
         h.vu(serie, 1)
-        h.note(3, serie=serie)
         _partager(db, moi)
         page = client.get("/u/celian").text
         assert "1 h" not in page and "60 min" not in page and "écran" not in page
         assert "celian@example.com" not in page
-        assert "Lost" not in page  # noté et suivi, mais pas épinglé
+        assert "Lost" not in page  # suivi, mais pas épinglé
 
     def test_non_partage_et_inconnu_sont_indiscernables(self, client, moi):
         ferme, inconnu = client.get("/u/celian"), client.get("/u/inconnu42")
@@ -155,6 +158,176 @@ class TestProfil:
         assert entetes["referrer-policy"] == "no-referrer"
         assert "script-src" not in entetes["content-security-policy"]
         assert "default-src 'none'" in entetes["content-security-policy"]
+
+
+    def test_les_chiffres_et_l_anciennete(self, client, db, moi, h):
+        for n in range(2):
+            ami = Utilisateur(adresse_mail=f"ami{n}@example.com", pseudo=f"ami{n}")
+            db.add(ami)
+            db.flush()
+            db.add(Abonnement(id_suiveur=ami.id_utilisateur, id_suivi=moi.id_utilisateur))
+        h.serie("Lost")
+        _partager(db, moi)
+        page = client.get("/u/celian").text
+        assert "Membre depuis " in page
+        assert "<b>1</b><span>série</span>" in page
+        assert "<b>2</b><span>abonnés</span>" in page
+        assert "<b>0</b><span>abonnement</span>" in page
+        assert "ami0" not in page  # combien, jamais qui
+
+
+class TestPublications:
+    """Les collections publiques et les dernières notes, sous le bouton de l'app."""
+
+    @pytest.fixture()
+    def profil(self, client, db, moi, h):
+        """Un profil partagé où tout ce qui pourrait se montrer existe."""
+        suivie, notee = h.serie("Lost", 2), h.serie("Dark", 2)
+        h.vu(suivie, 1)
+        db.add(Avis(id_utilisateur=moi.id_utilisateur, note=9, id_serie=notee.id_serie,
+                    commentaire="Quelle fin renversante"))
+        db.add(Avis(id_utilisateur=moi.id_utilisateur, id_serie=suivie.id_serie,
+                    commentaire="Sans note"))
+        for nom, publique, pleine in (("Hiver & plaid", True, True), ("Secrète", False, True),
+                                      ("Encore vide", True, False)):
+            c = Collection(id_utilisateur=moi.id_utilisateur, nom=nom, est_publique=publique)
+            db.add(c)
+            db.flush()
+            if pleine:
+                db.add(ElementCollection(id_collection=c.id_collection, position=1,
+                                         id_serie=notee.id_serie))
+        _partager(db, moi)
+        return moi
+
+    def test_montrees_sous_le_bouton(self, client, profil):
+        corps = client.get("/u/celian").text.split("<body>")[1]
+        assert "<li><span>Dark</span><b>★ 9/10</b></li>" in corps
+        assert "Hiver &amp; plaid" in corps
+        assert corps.index("Télécharger") < corps.index("Collections")
+
+    def test_ce_qui_reste_dans_l_app(self, client, profil):
+        page = client.get("/u/celian").text
+        for absent in ("renversante", "Sans note", "Secrète", "Encore vide", "Lost",
+                       "celian@example.com"):
+            assert absent not in page, absent
+
+    def test_le_lien_de_collection_ouvre_la_collection(self, client, profil):
+        [chemin] = re.findall(r'href="(/c/[^"]+)"', client.get("/u/celian").text)
+        assert "Hiver &amp; plaid" in client.get(chemin).text
+
+    def test_page_fermee_rien_ne_sort(self, client, db, profil):
+        profil.profil_partage = False
+        db.commit()
+        assert client.get("/u/celian").status_code == 404
+        invitation = client.get("/u/celian?i=1").text
+        assert "Dark" not in invitation and "Hiver" not in invitation
+
+
+class TestApercu:
+    """L'image qui accompagne le lien d'un profil dans une conversation."""
+
+    @pytest.fixture()
+    def images(self, monkeypatch):
+        """TMDB et DiceBear doublés. `demandees` : les adresses appelées ; `pannes` :
+        les bouts d'adresse qui répondent 503."""
+        class Doublure:
+            demandees, pannes = [], set()
+        d = Doublure()
+        d.demandees, d.pannes = [], set()
+
+        def repondre(requete):
+            url = str(requete.url)
+            d.demandees.append(url)
+            if any(p in url for p in d.pannes):
+                return httpx.Response(503)
+            tampon = io.BytesIO()
+            Image.new("RGB", (342, 513), (240, 240, 240)).save(tampon, "JPEG")
+            return httpx.Response(200, content=tampon.getvalue())
+
+        monkeypatch.setattr(image_profil, "_client", lambda: httpx.Client(
+            transport=httpx.MockTransport(repondre)))
+        image_profil._en_cache.clear()
+        yield d
+        image_profil._en_cache.clear()
+
+    @pytest.fixture()
+    def profil(self, client, db, moi, h):
+        series = [h.serie(nom) for nom in ("Lost", "Dark")]
+        for s in series:
+            s.affiche = f"/{s.titre.lower()}.jpg"
+        moi.avatar = "https://api.dicebear.com/9.x/lorelei/png?seed=Ana"
+        self._epingler(client, series)
+        _partager(db, moi)
+        return series
+
+    def _epingler(self, client, series):
+        client.put("/utilisateurs/moi/epingles",
+                   headers={"Authorization": f"Bearer {_jeton(client)}"},
+                   json={"series": [s.reference_tmdb for s in series], "films": []})
+
+    def _adresse(self, client):
+        page = client.get("/u/celian").text
+        url = html.unescape(re.search(r'og:image" content="([^"]+)"', page).group(1))
+        return url, page
+
+    def test_une_image_large(self, client, profil, images):
+        url, page = self._adresse(client)
+        assert url.startswith(f"{settings.URL_PUBLIQUE}/u/celian/apercu.jpg?v=")
+        assert "summary_large_image" in page
+        r = client.get(url.removeprefix(settings.URL_PUBLIQUE))
+        assert (r.status_code, r.headers["content-type"]) == (200, "image/jpeg")
+        assert Image.open(io.BytesIO(r.content)).size == (1200, 630)
+        assert sorted(images.demandees) == [
+            "https://api.dicebear.com/9.x/lorelei/png?seed=Ana",
+            "https://image.tmdb.org/t/p/w342/dark.jpg",
+            "https://image.tmdb.org/t/p/w342/lost.jpg"]
+        # la suivante sort du cache
+        client.get("/u/celian/apercu.jpg")
+        assert len(images.demandees) == 3
+
+    def test_partage_coupe(self, client, db, moi, profil, images):
+        assert client.get("/u/celian/apercu.jpg").status_code == 200
+        moi.profil_partage = False
+        db.commit()
+        # même si elle est encore en mémoire
+        assert client.get("/u/celian/apercu.jpg").status_code == 404
+        assert client.get("/u/inconnu42/apercu.jpg").status_code == 404
+
+    def test_changer_de_prefere_change_l_adresse(self, client, profil, images):
+        avant, _ = self._adresse(client)
+        self._epingler(client, profil[:1])
+        assert self._adresse(client)[0] != avant
+
+    def test_sans_prefere_l_avatar_reste(self, client, db, moi, images):
+        moi.avatar = "https://api.dicebear.com/9.x/lorelei/png?seed=Ana"
+        _partager(db, moi)
+        url, page = self._adresse(client)
+        assert url == moi.avatar and "summary_large_image" not in page
+        assert client.get("/u/celian/apercu.jpg").status_code == 404
+
+    def test_un_alphabet_que_la_police_n_a_pas(self, client, db, moi, profil, images):
+        moi.pseudo = "ケリアン"
+        db.commit()
+        page = client.get("/u/ケリアン").text
+        assert "apercu.jpg" not in page and "api.dicebear.com" in page
+
+    def test_une_affiche_en_panne_n_empeche_pas_l_image(self, client, profil, images):
+        images.pannes = {"dark.jpg", "dicebear"}
+        assert client.get("/u/celian/apercu.jpg").status_code == 200
+        images.pannes = set()
+        images.demandees.clear()
+        client.get("/u/celian/apercu.jpg")
+        assert len(images.demandees) == 3  # l'image incomplète n'a pas été gardée
+
+    def test_tout_en_panne(self, client, profil, images):
+        images.pannes = {"image.tmdb.org"}
+        assert client.get("/u/celian/apercu.jpg").status_code == 404
+
+    def test_n_appelle_jamais_une_autre_adresse(self, client, db, moi, profil, images):
+        moi.avatar = "http://169.254.169.254/latest"
+        db.commit()
+        assert client.get("/u/celian/apercu.jpg").status_code == 200
+        assert not [u for u in images.demandees if "169.254" in u]
 
 
 class TestInvitation:

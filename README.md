@@ -118,6 +118,12 @@ Variables : `DATABASE_URL` (Neon, avec `?sslmode=require`), `TMDB_API_TOKEN`,
   l'empreinte de la clé qui signe l'app (`EMPREINTES_ANDROID`) : celle de Google
   Play, à copier depuis la Play Console, et celle de la clé d'envoi pour les APK
   installés à la main. Android vérifie à l'installation de l'app.
+- Un profil n'a de page que si la personne l'a ouverte (`profil_partage`, éteint par
+  défaut). Elle montre ce qui est déjà public dans l'app, jamais le texte des avis ni
+  le temps passé.
+- L'aperçu d'un profil dans une conversation est une image fabriquée par l'API
+  (`/u/{pseudo}/apercu.jpg`, voir `services/image_profil.py`). Elle a besoin des
+  polices de `assets/polices/`.
 - `URL_PLAY_STORE` fait apparaître le bouton Google Play sur ces pages.
 - La variable `URL_PUBLIQUE` porte l'adresse du site (`https://syncwatch.fr`).
   L'ancien nom, `URL_BASE_API`, reste accepté.

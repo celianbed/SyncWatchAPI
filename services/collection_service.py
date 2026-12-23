@@ -47,6 +47,18 @@ def visible(db: Session, id_collection: int, id_lecteur: int) -> Collection | No
         Collection.id_collection == id_collection, visibles_pour(db, id_lecteur)))
 
 
+def publiques(db: Session, id_auteur: int, limite: int) -> list[CollectionResume]:
+    """Les dernières collections publiques d'une personne, pour sa page web. Une
+    collection vide n'a rien à montrer."""
+    return resumer(db, list(db.scalars(
+        select(Collection)
+        .where(Collection.id_utilisateur == id_auteur, Collection.est_publique.is_(True),
+               select(ElementCollection.id_element).where(
+                   ElementCollection.id_collection == Collection.id_collection).exists())
+        .order_by(Collection.date_modification.desc(), Collection.id_collection)
+        .limit(limite))), id_auteur)
+
+
 def resumer(db: Session, collections: list[Collection], id_lecteur: int,
             contient: tuple[str, int] | None = None) -> list[CollectionResume]:
     """Cartes de collections, en un nombre fixe de requêtes quel que soit le lot.
