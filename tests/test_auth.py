@@ -218,6 +218,17 @@ def test_reinitialiser_formulaire_jeton_invalide(client):
                       params={"jeton": "bidon"}).status_code == 400
 
 
+def test_pages_de_mot_de_passe_au_look_de_l_app(client, inscrire, envoyeur):
+    """Le formulaire et la page de résultat portent la marque, comme le reste du site."""
+    inscrire()
+    demander_reset(client)
+    pages = [client.get("/auth/reinitialiser-mot-de-passe", params={"jeton": jeton})
+             for jeton in (jeton_du_dernier_mail(envoyeur), "bidon")]
+    assert [p.status_code for p in pages] == [200, 400]
+    for page in pages:
+        assert "Sync<b>Watch</b>" in page.text
+
+
 def test_reinitialiser_change_mot_de_passe(client, inscrire, envoyeur):
     inscrire()
     demander_reset(client)
