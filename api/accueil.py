@@ -19,5 +19,6 @@ def accueil(
     """« À regarder ce soir » : prochain épisode diffusé de chaque série suivie active."""
     lignes = visionnage_service.accueil(db, utilisateur.id_utilisateur)
     return [AccueilEntree(serie=SerieResume.model_validate(serie),
-                          episode=ProchainEpisode.depuis_episode(episode, num_saison))
-            for episode, num_saison, serie in lignes]
+                          episode=ProchainEpisode.depuis_episode(episode, num_saison),
+                          derniere_vue=derniere_vue)
+            for episode, num_saison, serie, derniere_vue in lignes]

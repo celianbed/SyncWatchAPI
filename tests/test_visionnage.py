@@ -1,6 +1,8 @@
 # tests/test_visionnage.py — épisodes/saisons vus, prochain épisode, accueil
+from datetime import datetime, timedelta, timezone
+
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from models import Episode, Saison, SuivreSerie, VisionnerEpisode
 from tests.faux_tmdb import REF_SERIE
@@ -135,6 +137,37 @@ def test_accueil(client, jeton, serie_suivie):
     episode = entrees[0]["episode"]
     assert (episode["num_saison"], episode["num_episode"]) == (1, 1)
     assert episode["deja_diffuse"] is True
+
+
+def test_accueil_date_le_dernier_episode_coche(client, jeton, serie_suivie, db):
+    """L'app éclaire l'accueil avec la série qu'on regarde en ce moment."""
+    def derniere_vue():
+        return client.get("/accueil", headers=_entete(jeton)).json()[0]["derniere_vue"]
+
+    assert derniere_vue() is None  # suivie, mais rien de coché
+    for id_episode in serie_suivie["episodes"][:2]:
+        client.post(f"/episodes/{id_episode}/vu", headers=_entete(jeton))
+    # la plus récente des deux dates, et pas celle du premier épisode
+    recente = datetime(2026, 12, 20, 21, 30, tzinfo=timezone.utc)
+    for id_episode, date in zip(serie_suivie["episodes"],
+                                (recente, recente - timedelta(days=3))):
+        db.execute(update(VisionnerEpisode)
+                   .where(VisionnerEpisode.id_episode == id_episode)
+                   .values(date_visionnage=date))
+    db.flush()
+    assert datetime.fromisoformat(derniere_vue()) == recente
+
+
+def test_accueil_ne_regarde_pas_les_episodes_des_autres(
+        client, jeton, inscrire, serie_suivie):
+    inscrire(adresse_mail="lea@example.com", pseudo="lea")
+    jeton_lea = client.post("/auth/connexion", data={
+        "username": "lea", "password": "motdepasse123"}).json()["access_token"]
+    vu = client.post(f"/episodes/{serie_suivie['episodes'][0]}/vu",
+                     headers=_entete(jeton_lea))
+    assert vu.status_code == 201
+    entree = client.get("/accueil", headers=_entete(jeton)).json()[0]
+    assert entree["derniere_vue"] is None
 
 
 def test_accueil_serie_a_jour(client, jeton, serie_suivie):

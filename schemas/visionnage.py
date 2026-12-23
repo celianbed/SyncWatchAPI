@@ -75,6 +75,8 @@ class AccueilEntree(BaseModel):
 
     serie: SerieResume
     episode: ProchainEpisode
+    # dernier épisode coché de la série : l'app y prend les couleurs de l'accueil
+    derniere_vue: datetime | None = None
 
 
 class CalendrierEntree(BaseModel):

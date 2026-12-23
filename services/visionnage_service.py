@@ -32,7 +32,8 @@ def _episodes_vus(id_utilisateur: int):
 
 def accueil(db: Session, id_utilisateur: int):
     """« À regarder ce soir » : le prochain épisode déjà diffusé de chaque
-    série en cours. Renvoie des lignes (Episode, num_saison, Serie).
+    série en cours, et la date du dernier épisode coché dans cette série.
+    Renvoie des lignes (Episode, num_saison, Serie, derniere_vue).
     """
     rang = func.row_number().over(
         partition_by=Saison.id_serie,
@@ -49,12 +50,21 @@ def accueil(db: Session, id_utilisateur: int):
                Episode.date_diffusion.is_not(None),
                Episode.date_diffusion <= func.current_date())
         .subquery())
+    vues = (
+        select(Saison.id_serie,
+               func.max(VisionnerEpisode.date_visionnage).label("derniere_vue"))
+        .join(Episode, Episode.id_saison == Saison.id_saison)
+        .join(VisionnerEpisode, VisionnerEpisode.id_episode == Episode.id_episode)
+        .where(VisionnerEpisode.id_utilisateur == id_utilisateur)
+        .group_by(Saison.id_serie)
+        .subquery())
 
     return db.execute(
-        select(Episode, Saison.num_saison, Serie)
+        select(Episode, Saison.num_saison, Serie, vues.c.derniere_vue)
         .join(candidats, candidats.c.id_episode == Episode.id_episode)
         .join(Saison, Episode.id_saison == Saison.id_saison)
         .join(Serie, Saison.id_serie == Serie.id_serie)
+        .outerjoin(vues, vues.c.id_serie == Serie.id_serie)
         .where(candidats.c.rang == 1)
         .order_by(Serie.titre)).all()
 
