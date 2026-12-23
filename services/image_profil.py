@@ -39,6 +39,9 @@ NUIT, TEXTE, TEXTE_DOUX = (13, 20, 36), (244, 245, 251), (205, 211, 223)
 DELAI_S = 4.0
 POIDS_MAX = 3_000_000  # octets
 PIXELS_MAX = 4_000_000
+# ceux de TMDB et de DiceBear. Pillow en lit des dizaines d'autres, et c'est là que
+# se trouvent la plupart de ses failles
+FORMATS = ("JPEG", "PNG")
 NB_EN_CACHE = 48  # ~100 Ko pièce
 
 
@@ -89,7 +92,7 @@ def _telecharger(client: httpx.Client, url: str) -> Image.Image | None:
         reponse.raise_for_status()
         if len(reponse.content) > POIDS_MAX:
             raise ValueError("image trop lourde")
-        image = Image.open(io.BytesIO(reponse.content))
+        image = Image.open(io.BytesIO(reponse.content), formats=FORMATS)
         if image.width * image.height > PIXELS_MAX:
             raise ValueError("image trop grande")
         return image.convert("RGBA")

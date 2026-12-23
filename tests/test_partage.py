@@ -229,9 +229,9 @@ class TestApercu:
     @pytest.fixture()
     def images(self, monkeypatch):
         """TMDB et DiceBear doublés. `demandees` : les adresses appelées ; `pannes` :
-        les bouts d'adresse qui répondent 503."""
+        les bouts d'adresse qui répondent 503 ; `format` : celui des images."""
         class Doublure:
-            demandees, pannes = [], set()
+            demandees, pannes, format = [], set(), "JPEG"
         d = Doublure()
         d.demandees, d.pannes = [], set()
 
@@ -241,7 +241,7 @@ class TestApercu:
             if any(p in url for p in d.pannes):
                 return httpx.Response(503)
             tampon = io.BytesIO()
-            Image.new("RGB", (342, 513), (240, 240, 240)).save(tampon, "JPEG")
+            Image.new("RGB", (342, 513), (240, 240, 240)).save(tampon, d.format)
             return httpx.Response(200, content=tampon.getvalue())
 
         monkeypatch.setattr(image_profil, "_client", lambda: httpx.Client(
@@ -322,6 +322,12 @@ class TestApercu:
     def test_tout_en_panne(self, client, profil, images):
         images.pannes = {"image.tmdb.org"}
         assert client.get("/u/celian/apercu.jpg").status_code == 404
+
+    @pytest.mark.parametrize("format_recu, statut", [("PNG", 200), ("GIF", 404),
+                                                     ("TIFF", 404)])
+    def test_seulement_du_jpeg_et_du_png(self, client, profil, images, format_recu, statut):
+        images.format = format_recu
+        assert client.get("/u/celian/apercu.jpg").status_code == statut
 
     def test_n_appelle_jamais_une_autre_adresse(self, client, db, moi, profil, images):
         moi.avatar = "http://169.254.169.254/latest"

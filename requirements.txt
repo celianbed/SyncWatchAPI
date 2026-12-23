@@ -13,7 +13,7 @@ PyJWT==2.15.1
 python-multipart==0.0.34
 httpx==0.28.1
 # image d'aperçu des profils partagés (services/image_profil.py).
-pillow==12.3.0
+pillow==13.0.0
 # base des fuseaux pour zoneinfo (Europe/Paris) si le système n'en a pas.
 tzdata==2026.6
 redis==8.1.0

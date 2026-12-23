@@ -66,10 +66,11 @@ jobs:
       - name: Installer les dépendances
         run: pip install -r requirements.txt pip-audit
 
-      # Aucune exception : python-jose (et ecdsa, PYSEC-2026-1325) ont été
-      # remplacés par PyJWT. Toute alerte ici est donc à traiter.
+      # Une seule exception : CVE-2026-137940 (Pillow) n'a pas de version corrigée au
+      # 23/12/2026 et ne touche qu'ImageMath, que l'API n'utilise pas. À retirer dès
+      # que Pillow la corrige. Toute autre alerte ici est à traiter.
       - name: Vulnérabilités connues
-        run: pip-audit
+        run: pip-audit --ignore-vuln CVE-2026-137940
 
   # Déploiement Render — ne part QUE si les tests ci-dessus passent, et
   # uniquement sur un push vers main (jamais sur une Pull Request).
