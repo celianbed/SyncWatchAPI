@@ -49,6 +49,15 @@ def test_mentions_donnent_l_adresse_des_hebergeurs(client):
 
 
 @pytest.mark.parametrize("chemin", PAGES)
+def test_dit_ou_sont_les_serveurs(client, chemin):
+    # l'adresse d'un hébergeur est celle de son siège : sans le lieu des serveurs,
+    # la page laissait croire que les données étaient stockées à San Francisco
+    corps = " ".join(html.unescape(client.get(chemin).text).split())
+    assert f"serveurs situés {settings.HEBERGEUR_LIEU}" in corps
+    assert f"serveurs situés {settings.HEBERGEUR_BDD_LIEU}" in corps
+
+
+@pytest.mark.parametrize("chemin", PAGES)
 def test_identite_manquante_bien_visible(client, chemin, monkeypatch):
     # une identité oubliée doit sauter aux yeux sur la page, pas laisser un blanc
     for champ in ("EDITEUR_NOM", "CONTACT_EMAIL"):

@@ -91,15 +91,19 @@ class Settings(BaseSettings):
     # données. Ils vivent dans l'environnement, étant des données personnelles.
     EDITEUR_NOM: str = ""
     CONTACT_EMAIL: str = ""  # reçoit aussi les alertes de signalement
-    # Hébergeurs, tels qu'ils se présentent dans leurs conditions. Tous deux sont
-    # hors de l'Union européenne, ce que la politique annonce. Neon appartient à
-    # Databricks, qui est la société du contrat.
+    # Hébergeurs, tels qu'ils se présentent dans leurs conditions. Les deux sociétés
+    # sont hors de l'Union européenne, ce que la politique annonce. Neon appartient
+    # à Databricks, qui est la société du contrat.
+    # LIEU = où tournent les serveurs, à ne pas confondre avec le siège : la base et
+    # l'API sont à Francfort. À changer si l'une des deux déménage.
     HEBERGEUR: str = "Render Services, Inc."
     HEBERGEUR_ADRESSE: str = (
         "525 Brannan Street, Suite 300, San Francisco, CA 94107, États-Unis")
+    HEBERGEUR_LIEU: str = "à Francfort, en Allemagne"
     HEBERGEUR_BDD: str = "Databricks, Inc. (Neon)"
     HEBERGEUR_BDD_ADRESSE: str = (
         "One Sansome Street, Suite 2900, San Francisco, CA 94104, États-Unis")
+    HEBERGEUR_BDD_LIEU: str = "à Francfort, en Allemagne"
 
     # Suivi d'erreurs Sentry (vide = désactivé). DSN à définir en prod.
     SENTRY_DSN: str = ""

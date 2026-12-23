@@ -90,6 +90,11 @@ Le service tourne sur Render. `render.yaml` sert de référence pour la
 commande de démarrage et les variables attendues ; **les valeurs font foi
 dans le tableau de bord Render**, à renseigner là.
 
+La région (Francfort, comme la base) se choisit à la création du service et ne
+se change plus. Déménager veut dire recréer un service avec les mêmes variables
+(`SECRET_KEY` identique, sinon tout le monde est déconnecté), y déplacer les
+domaines, puis remplacer le secret GitHub `RENDER_DEPLOY_HOOK`.
+
 Variables : `DATABASE_URL` (Neon, avec `?sslmode=require`), `TMDB_API_TOKEN`,
 `SECRET_KEY`, `CRON_SECRET`, `FIREBASE_CREDENTIALS_JSON`.
 
@@ -147,8 +152,9 @@ arrière-plan, dans un thread à part : il peut durer plus que les 30 s de
 cron-job.org, et ne doit pas geler l'API. Il ne relit que les saisons encore
 vivantes (épisode récent ou sans date, nombre d'épisodes changé, saison
 nouvelle) : 7 sur 119 en décembre 2026, contre 4 min 30 quand il relisait tout.
-L'API (Render, aux États-Unis d'après la latence mesurée) et Neon (Francfort)
-étant sur deux continents, chaque requête SQL coûte environ 140 ms.
+L'API (Render) et la base (Neon) sont toutes les deux à Francfort depuis le
+23 décembre 2026. Avant, l'API était en Oregon et chaque requête SQL coûtait
+environ 140 ms ; l'aller-retour n'est plus mesurable depuis l'extérieur.
 Son bilan (« Scan des diffusions : N série(s)… ») se lit dans les journaux
 Render ; une erreur part dans Sentry. Il est idempotent, et un appel reçu
 pendant qu'un scan tourne est ignoré.

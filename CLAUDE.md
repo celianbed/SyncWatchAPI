@@ -89,10 +89,11 @@ seul déclencheur. Un épisode est notifié le lendemain de sa date TMDB, entre
   dans Sentry (`journal.exception`), pas disparaître.
 - Les clés YouTube et les autres données TMDB sont injectées dans l'app : les
   traiter comme non fiables.
-- **Chaque requête SQL coûte environ 140 ms en prod** : l'API (Render, aux
-  États-Unis) et Neon (Francfort) sont sur deux continents. Compter les
-  allers-retours (boucles, N+1, relations paresseuses), pas seulement les
-  lignes.
+- **Compter les allers-retours SQL** (boucles, N+1, relations paresseuses), pas
+  seulement les lignes. L'API et Neon sont tous les deux à Francfort depuis le
+  23 décembre 2026 : une requête ne coûte presque plus rien, mais elle coûtait
+  140 ms quand l'API était en Oregon. Les « ~140 ms » des commentaires datent
+  de là.
 - **Une route `async def` qui touche la session SQL gèle toute l'API** le temps
   de ses requêtes. Un travail long (plus de quelques secondes) ne se fait pas
   dans la requête : voir `api/taches.py`, où le scan tourne dans un thread.

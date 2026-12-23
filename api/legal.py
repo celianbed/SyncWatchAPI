@@ -27,8 +27,10 @@ def _identite() -> dict[str, str]:
         "contact": settings.CONTACT_EMAIL,
         "hebergeur": settings.HEBERGEUR,
         "hebergeur_adresse": settings.HEBERGEUR_ADRESSE,
+        "hebergeur_lieu": settings.HEBERGEUR_LIEU,
         "hebergeur_bdd": settings.HEBERGEUR_BDD,
         "hebergeur_bdd_adresse": settings.HEBERGEUR_BDD_ADRESSE,
+        "hebergeur_bdd_lieu": settings.HEBERGEUR_BDD_LIEU,
     }
     return {cle: html.escape(valeur) if valeur else MANQUANT
             for cle, valeur in champs.items()}

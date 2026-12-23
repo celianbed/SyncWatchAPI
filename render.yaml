@@ -5,6 +5,8 @@ services:
     name: syncwatch-api
     runtime: python
     plan: free
+    # Francfort, comme la base Neon. Ne se change plus après la création du service.
+    region: frankfurt
     buildCommand: pip install -r requirements.txt
     # les migrations tournent au démarrage : idempotent, et le plan gratuit
     # n'a pas de preDeployCommand.
