@@ -114,6 +114,11 @@ Variables : `DATABASE_URL` (Neon, avec `?sslmode=require`), `TMDB_API_TOKEN`,
   l'app. Apple le lit sans suivre de redirection : `syncwatch.fr` doit répondre
   directement. Un changement n'est pas immédiat : les serveurs d'Apple relisent
   le fichier sous 24 h environ, un iPhone à peu près une fois par semaine.
+- `/.well-known/assetlinks.json` fait la même chose pour Android. Il lui faut
+  l'empreinte de la clé qui signe l'app (`EMPREINTES_ANDROID`) : celle de Google
+  Play, à copier depuis la Play Console, et celle de la clé d'envoi pour les APK
+  installés à la main. Android vérifie à l'installation de l'app.
+- `URL_PLAY_STORE` fait apparaître le bouton Google Play sur ces pages.
 - La variable `URL_PUBLIQUE` porte l'adresse du site (`https://syncwatch.fr`).
   L'ancien nom, `URL_BASE_API`, reste accepté.
 - La signature des collections vient de `SECRET_KEY` : changer cette clé casse

@@ -1,5 +1,5 @@
-# api/legal.py — pages publiques exigées par la loi et par l'App Store :
-# mentions légales et politique de confidentialité.
+# api/legal.py — pages publiques exigées par la loi, l'App Store et Google Play :
+# mentions légales, politique de confidentialité, suppression du compte.
 import html
 
 from fastapi import APIRouter
@@ -50,3 +50,10 @@ def mentions_legales():
 @router.get("/confidentialite", response_class=HTMLResponse)
 def confidentialite():
     return _page("confidentialite.html", "Politique de confidentialité")
+
+
+@router.get("/supprimer-mon-compte", response_class=HTMLResponse)
+def suppression_du_compte():
+    """Google Play demande une page qui permette de faire supprimer son compte
+    sans réinstaller l'app. Son adresse figure sur la fiche : ne pas la changer."""
+    return _page("suppression_compte.html", "Supprimer votre compte SyncWatch")

@@ -34,6 +34,13 @@ services:
       # une entrée à X-Forwarded-For ; l'IP du client est l'avant-dernière.
       - key: NB_PROXIES_DE_CONFIANCE
         value: 2
+      # empreintes SHA-256 des clés qui signent l'app Android, séparées par des
+      # virgules : sans elles, les liens s'ouvrent dans le navigateur
+      - key: EMPREINTES_ANDROID
+        sync: false
+      # fiche Google Play, une fois publiée : affiche le bouton sur les pages web
+      - key: URL_PLAY_STORE
+        sync: false
       # pas de /docs, /redoc ni /openapi.json publics en production
       - key: DOCS_ACTIVES
         value: false

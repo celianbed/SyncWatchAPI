@@ -3,6 +3,7 @@
 import html
 
 import pytest
+from pydantic import ValidationError
 from sqlalchemy import select
 
 from core.config import Settings, settings
@@ -41,6 +42,44 @@ class TestLiensUniversels:
         assert details["appIDs"] == ["TGNS2XHL82.com.syncwatch.syncwatchMobile"]
         # les pages légales et le mot de passe oublié restent dans le navigateur
         assert [c["/"] for c in details["components"]] == ["/u/*", "/s/*", "/f/*", "/c/*"]
+
+    CLE_A, CLE_B = ":".join(["0A"] * 32), ":".join(["FF"] * 32)
+
+    def test_fichier_lu_par_google(self, client, monkeypatch):
+        monkeypatch.setattr(settings, "EMPREINTES_ANDROID", f"{self.CLE_A}, {self.CLE_B}")
+        r = client.get("/.well-known/assetlinks.json", follow_redirects=False)
+        assert r.status_code == 200
+        assert r.headers["content-type"] == "application/json"
+        [association] = r.json()
+        assert association["relation"] == ["delegate_permission/common.handle_all_urls"]
+        assert association["target"] == {
+            "namespace": "android_app",
+            "package_name": "com.syncwatch.syncwatch_mobile",
+            "sha256_cert_fingerprints": [self.CLE_A, self.CLE_B]}
+
+    def test_sans_app_android_le_fichier_n_autorise_personne(self, client, monkeypatch):
+        monkeypatch.setattr(settings, "EMPREINTES_ANDROID", "")
+        assert client.get("/.well-known/assetlinks.json").json() == []
+
+    @pytest.mark.parametrize("abimee", ["0A:0B", ":".join(["0a"] * 32), "SHA256: " + CLE_A])
+    def test_une_empreinte_mal_collee_se_voit(self, monkeypatch, abimee):
+        monkeypatch.setenv("EMPREINTES_ANDROID", f"{self.CLE_A},{abimee}")
+        with pytest.raises(ValidationError, match="EMPREINTES_ANDROID"):
+            Settings(_env_file=None)
+
+
+class TestStores:
+    PLAY = "https://play.google.com/store/apps/details?id=com.syncwatch.syncwatch_mobile"
+
+    def test_google_play_une_fois_l_app_publiee(self, client, monkeypatch):
+        monkeypatch.setattr(settings, "URL_PLAY_STORE", self.PLAY)
+        page = client.get("/u/personne").text
+        assert self.PLAY in page and "https://apps.apple.com/" in page
+
+    def test_pas_de_google_play_avant(self, client, monkeypatch):
+        monkeypatch.setattr(settings, "URL_PLAY_STORE", "")
+        page = client.get("/u/personne").text
+        assert "Google Play" not in page and "Télécharger sur l'App Store" in page
 
 
 class TestProfil:

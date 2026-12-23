@@ -68,6 +68,7 @@
     .sans-affiche { display: flex; align-items: center; justify-content: center; padding: 8px; color: #B4BCCB; font-size: 13px; overflow-wrap: anywhere; }
     .actions { margin-top: 32px; }
     .bouton { display: block; padding: 15px 20px; border-radius: 16px; background: #8656F4; color: #fff; font-size: 16px; font-weight: 700; text-decoration: none; }
+    .stores { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .lien { display: inline-block; padding: 14px 12px 0; color: #F4F5FB; font-size: 15px; font-weight: 600; text-decoration: none; }
     .note { margin: 14px 0 0; color: #B4BCCB; font-size: 13px; }
     footer { padding: 0 20px 28px; color: #8C96A8; font-size: 12px; text-align: center; }
@@ -80,7 +81,7 @@
     <p class="marque">Sync<b>Watch</b></p>
     $corps
     <div class="actions">
-      <a class="bouton" href="https://apps.apple.com/fr/app/sync-watch/id$id_app_store">Télécharger sur l'App Store</a>
+      $boutons_stores
       <a class="lien" href="$lien_app">J'ai déjà l'app</a>
       <p class="note">$note</p>
     </div>

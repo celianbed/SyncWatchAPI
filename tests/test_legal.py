@@ -85,6 +85,14 @@ def test_confidentialite_annonce_les_droits_et_la_cnil(client):
         assert droit in corps
 
 
+def test_supprimer_son_compte_sans_l_app(client, editeur_configure):
+    # exigé par Google Play : l'adresse de cette page figure sur la fiche
+    r = client.get("/supprimer-mon-compte")
+    assert r.status_code == 200 and "SyncWatch" in r.text
+    assert "mailto:contact@example.com?subject=" in r.text
+    assert "/supprimer-mon-compte" in client.get("/confidentialite").text
+
+
 def test_les_deux_pages_se_citent(client):
     # App Store Connect demande une URL de confidentialité : elle doit être trouvable
     assert "/confidentialite" in client.get("/mentions-legales").text

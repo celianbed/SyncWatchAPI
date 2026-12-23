@@ -1,8 +1,8 @@
 # api/partage.py — les pages de syncwatch.fr derrière un lien partagé.
 #
-# Sur un iPhone où l'app est installée, iOS n'affiche jamais ces pages : il ouvre
-# l'app (liens universels, cf. association_ios). Elles servent aux autres, et ne
-# montrent donc que ce que la personne a choisi de rendre public.
+# Sur un téléphone où l'app est installée, ces pages ne s'affichent jamais : iOS et
+# Android ouvrent l'app (cf. association_ios et association_android). Elles servent
+# aux autres, et ne montrent donc que ce que la personne a choisi de rendre public.
 #
 # S'y ajoutent l'accueil du site et « Il n'y a rien ici », pour qu'une adresse
 # tapée à la main ne tombe pas sur du JSON.
@@ -28,6 +28,8 @@ router = APIRouter()
 
 # Publics par nature : ils figurent dans l'app et dans le fichier lu par Apple.
 APP_IOS = "TGNS2XHL82.com.syncwatch.syncwatchMobile"
+APP_ANDROID = "com.syncwatch.syncwatch_mobile"
+URL_APP_STORE = "https://apps.apple.com/fr/app/sync-watch/id6809040399"
 ID_APP_STORE = "6809040399"
 
 IMAGES_TMDB = "https://image.tmdb.org/t/p"
@@ -56,6 +58,15 @@ def _accord(nombre: int, mot: str) -> str:
     return f"{nombre} {mot}{'s' if nombre > 1 else ''}"
 
 
+def _boutons_stores() -> str:
+    """Le bouton de l'App Store, et celui de Google Play une fois l'app publiée."""
+    if not settings.URL_PLAY_STORE:
+        return f'<a class="bouton" href="{URL_APP_STORE}">Télécharger sur l\'App Store</a>'
+    return (f'<div class="stores"><a class="bouton" href="{URL_APP_STORE}">App Store</a>'
+            f'<a class="bouton" href="{html.escape(settings.URL_PLAY_STORE)}">'
+            "Google Play</a></div>")
+
+
 def _page(*, chemin: str, titre: str, corps: str, description: str,
           image: str | None = None, note: str = "", code: int = 200) -> HTMLResponse:
     """Enveloppe commune. `corps` est du HTML déjà échappé ; le reste, du texte."""
@@ -67,6 +78,7 @@ def _page(*, chemin: str, titre: str, corps: str, description: str,
         "partage.html", titre=html.escape(titre), description=html.escape(description),
         balise_image=balise_image, lien=html.escape(lien),
         lien_app=html.escape(f"syncwatch:/{chemin}"), id_app_store=ID_APP_STORE,
+        boutons_stores=_boutons_stores(),
         corps=corps, note=html.escape(note),
         signaler=(f' · <a href="mailto:{contact}">Un problème&nbsp;?</a>'
                   if contact else ""),
@@ -137,6 +149,20 @@ def association_ios():
         "appIDs": [APP_IOS],
         "components": [{"/": f"/{prefixe}/*"} for prefixe in ("u", "s", "f", "c")],
     }]}})
+
+
+@router.get("/.well-known/assetlinks.json")
+def association_android():
+    """La même chose pour Android, qui compare ces empreintes à la signature de
+    l'app installée. Lu par les serveurs de Google, sans redirection."""
+    empreintes = [e.strip() for e in settings.EMPREINTES_ANDROID.split(",") if e.strip()]
+    if not empreintes:
+        return JSONResponse([])
+    return JSONResponse([{
+        "relation": ["delegate_permission/common.handle_all_urls"],
+        "target": {"namespace": "android_app", "package_name": APP_ANDROID,
+                   "sha256_cert_fingerprints": empreintes},
+    }])
 
 
 @router.api_route("/u/{pseudo}", methods=["GET", "HEAD"], response_class=HTMLResponse)

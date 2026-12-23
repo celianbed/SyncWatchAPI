@@ -1,4 +1,5 @@
 # core/config.py
+import re
 from pathlib import Path
 
 from pydantic import AliasChoices, Field, field_validator
@@ -118,6 +119,24 @@ class Settings(BaseSettings):
     URL_PUBLIQUE: str = Field(
         default="http://localhost:8000",
         validation_alias=AliasChoices("URL_PUBLIQUE", "URL_BASE_API"))
+
+    # App Android. Vides tant qu'elle n'est pas publiée.
+    # Adresse de la fiche Google Play : fait apparaître son bouton sur les pages web.
+    URL_PLAY_STORE: str = ""
+    # Empreintes SHA-256 des clés qui signent l'app, séparées par des virgules. Celle
+    # de Google Play est dans la Play Console (Intégrité de l'app › Signature) : sans
+    # elle, les liens partagés s'ouvrent dans le navigateur. Rien de secret ici.
+    EMPREINTES_ANDROID: str = ""
+
+    @field_validator("EMPREINTES_ANDROID")
+    @classmethod
+    def verifier_empreintes(cls, v: str) -> str:
+        # une empreinte mal collée casserait les liens sans aucune erreur
+        for empreinte in filter(None, (e.strip() for e in v.split(","))):
+            if not re.fullmatch(r"([0-9A-F]{2}:){31}[0-9A-F]{2}", empreinte):
+                raise ValueError("EMPREINTES_ANDROID : une empreinte SHA-256 fait "
+                                 "32 paires en majuscules, séparées par « : »")
+        return v
 
     # Vérification d'adresse mail
     DUREE_JETON_VERIF_HEURES: int = 48
