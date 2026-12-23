@@ -33,9 +33,9 @@ from services.email_service import (Envoyeur, envoyer_mail_reset,
 router = APIRouter()
 
 
-def _page_resultat(icone: str, titre: str, sous_titre: str) -> str:
+def _page_resultat(titre: str, sous_titre: str) -> str:
     """Page « carte » de résultat (vérification, reset…) — gabarit page_resultat.html."""
-    return rendre("page_resultat.html", icone=icone, titre=titre, sous_titre=sous_titre)
+    return rendre("page_resultat.html", titre=titre, sous_titre=sous_titre)
 
 
 def _page_reset_formulaire(jeton: str, erreur: str | None = None) -> str:
@@ -260,7 +260,7 @@ def verifier_email(jeton: str = Query(...), db: Session = Depends(get_db)):
     utilisateur = db.get(Utilisateur, id_utilisateur) if id_utilisateur is not None else None
     if utilisateur is None:
         return HTMLResponse(
-            _page_resultat("⚠️", "Ce lien ne marche plus",
+            _page_resultat("Ce lien ne marche plus",
                            "Demandes-en un nouveau depuis l'app."),
             status_code=status.HTTP_400_BAD_REQUEST)
 
@@ -268,8 +268,7 @@ def verifier_email(jeton: str = Query(...), db: Session = Depends(get_db)):
         utilisateur.est_verifie = True
         db.commit()
     return HTMLResponse(_page_resultat(
-        "✅", "Adresse vérifiée",
-        "C'est bon, tu peux retourner dans l'app."))
+        "Adresse vérifiée", "C'est bon, tu peux retourner dans l'app."))
 
 
 @router.post("/renvoyer-verification", status_code=status.HTTP_202_ACCEPTED)
@@ -322,7 +321,7 @@ def formulaire_reset(jeton: str = Query(...), db: Session = Depends(get_db)):
     utilisateur = _utilisateur_pour_reset(jeton, db)
     if utilisateur is None:
         return HTMLResponse(
-            _page_resultat("⚠️", "Ce lien ne marche plus",
+            _page_resultat("Ce lien ne marche plus",
                            "Demandes-en un nouveau depuis l'app."),
             status_code=status.HTTP_400_BAD_REQUEST)
     return HTMLResponse(_page_reset_formulaire(jeton))
@@ -339,7 +338,7 @@ def reinitialiser_mot_de_passe(
     utilisateur = _utilisateur_pour_reset(jeton, db)
     if utilisateur is None:
         return HTMLResponse(
-            _page_resultat("⚠️", "Ce lien ne marche plus",
+            _page_resultat("Ce lien ne marche plus",
                            "Demandes-en un nouveau depuis l'app."),
             status_code=status.HTTP_400_BAD_REQUEST)
 
@@ -354,5 +353,5 @@ def reinitialiser_mot_de_passe(
     utilisateur.version_jeton += 1
     db.commit()
     return HTMLResponse(_page_resultat(
-        "✅", "Mot de passe modifié",
+        "Mot de passe modifié",
         "C'est bon, tu peux retourner dans l'app et te connecter."))

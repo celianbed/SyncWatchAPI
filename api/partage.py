@@ -90,7 +90,7 @@ def dans_un_navigateur(request: Request) -> bool:
 def page_vide(code: int = 404) -> HTMLResponse:
     return _page(chemin="/", titre="Il n'y a rien ici",
                  corps=("<h1>Il n'y a rien ici</h1><p class=\"doux\">"
-                        "Cette page n'existe pas, ou le lien est abîmé.</p>"),
+                        "Cette page n'existe pas, ou le lien ne marche plus.</p>"),
                  description=PRESENTATION, code=code)
 
 
